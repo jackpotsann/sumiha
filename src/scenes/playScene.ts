@@ -43,8 +43,14 @@ const SLASH_FADE_TIME = 0.28;
 const MAX_ASHIGARU = 3;
 const ASHIGARU_SPAWN_INTERVAL = 3.5;
 const CROW_SPAWN_INTERVAL = 8;
+const ASHIGARU_FIRST_SPAWN = 1.2; // シーン開始/復活からの初回出現までの猶予
+const CROW_FIRST_SPAWN = 4;
 const SPAWN_DISTANCE = 420; // プレイヤーからの出現距離
 const CROW_TRAIL_INTERVAL = 0.12; // 飛行軌跡の飛沫間隔(SPEC 5.7)
+
+// 死亡→自動リスタート(Phase 1簡易版)。残機制・書き損じ演出はPhase 2(SPEC 6.5)
+const RESPAWN_DELAY = 1.6; // 死亡演出を見せてから復活するまでの秒数
+const PLAYER_START_X = 200;
 
 interface SlashEffect {
   view: BrushStrokeView;
@@ -71,8 +77,9 @@ export class PlayScene implements Scene {
   private slashSeed = 1; // 振りごとに変えて軌跡の表情を散らす
   private swingId = 0; // 同じ振りの多段ヒット防止
   private hitstopTimer = 0; // ヒットストップ(SPEC 6.1)中はロジックを止める
-  private ashigaruTimer = 1.2;
-  private crowTimer = 4;
+  private respawnTimer = 0; // 死亡してから復活までの残り秒数
+  private ashigaruTimer = ASHIGARU_FIRST_SPAWN;
+  private crowTimer = CROW_FIRST_SPAWN;
   private groundStroke: BrushStrokeView | null = null;
   private groundScratchiness = -1; // スライダー変更検知用
   private wasOnGround = false;
@@ -82,7 +89,7 @@ export class PlayScene implements Scene {
     private readonly input: InputSource,
     renderer: Renderer,
   ) {
-    this.player = new Player(200, GROUND_Y - 80);
+    this.player = new Player(PLAYER_START_X, GROUND_Y - 80);
     this.stains = new InkStainLayer(renderer, LOGICAL_WIDTH, LOGICAL_HEIGHT);
   }
 
@@ -131,6 +138,12 @@ export class PlayScene implements Scene {
     );
     if (events.slashStarted !== 0) this.onSlashStarted(events.slashStarted);
 
+    // 死亡中: 演出時間を待って自動リスタート(Phase 1。残機制はPhase 2)
+    if (this.fsm.state === 'dead') {
+      this.respawnTimer -= dt;
+      if (this.respawnTimer <= 0) this.respawn();
+    }
+
     const filtered: InputSnapshot = {
       moveX: this.fsm.blocksMovement() ? 0 : raw.moveX,
       jumpPressed: this.fsm.blocksJump() ? false : raw.jumpPressed,
@@ -158,7 +171,8 @@ export class PlayScene implements Scene {
 
     this.updateEnemies(dt);
     this.updateCombat();
-    this.updateSpawner(dt);
+    // 死亡中は増援を止める(復活直後に敵が密集するのを防ぐ)
+    if (this.fsm.state !== 'dead') this.updateSpawner(dt);
 
     const landed = this.splatter.update(dt, tuning.splatterGravity, GROUND_Y + 4);
     this.stains.bake(landed);
@@ -275,7 +289,8 @@ export class PlayScene implements Scene {
       for (const e of this.enemies) {
         const hb = e.hitbox();
         if (!hb || !aabbOverlap(pRect, hb)) continue;
-        if (this.fsm.applyHit(tuning) !== 'ignored') {
+        const result = this.fsm.applyHit(tuning);
+        if (result !== 'ignored') {
           // 被弾の飛沫(後方へ弾ける)
           this.splatter.emit({
             x: this.playerCenterX(),
@@ -286,10 +301,41 @@ export class PlayScene implements Scene {
             count: 8,
             spread: 1.2,
           });
+          if (result === 'dead') this.onPlayerDied();
           break;
         }
       }
     }
+  }
+
+  /** 死亡の瞬間: 筆致が崩れるイメージの大きな飛沫+足元に染み(SPEC 5.5の撃破に準ずる) */
+  private onPlayerDied(): void {
+    this.respawnTimer = RESPAWN_DELAY;
+    const cx = this.playerCenterX();
+    this.splatter.emit({
+      x: cx,
+      y: this.player.y + this.player.height / 2,
+      dirX: 0,
+      dirY: -0.6,
+      speed: tuning.splatterSpeed * 1.3,
+      count: Math.round(tuning.splatterCount * 1.5),
+      spread: 5,
+    });
+    this.stains.bake([{ x: cx, y: GROUND_Y + 4, radius: 14, vx: -this.fsm.facing * 100, vy: 0 }]);
+  }
+
+  /** 自動リスタート: プレイヤー初期位置・HP全快、敵は仕切り直し(SPEC 6.5: 復活で敵は復活) */
+  private respawn(): void {
+    this.fsm.reset();
+    this.player.x = PLAYER_START_X;
+    this.player.y = GROUND_Y - this.player.height;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    for (const [, view] of this.enemyViews) view.destroy();
+    this.enemyViews.clear();
+    this.enemies.length = 0;
+    this.ashigaruTimer = ASHIGARU_FIRST_SPAWN;
+    this.crowTimer = CROW_FIRST_SPAWN;
   }
 
   /** Phase 1のデモ用スポーナー(ステージデータ駆動はPhase 2で置き換え) */

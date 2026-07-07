@@ -197,6 +197,48 @@ describe('遷移表: 被弾(のけぞり0.3s→無敵0.8s)・死亡', () => {
   });
 });
 
+describe('reset(死亡→自動リスタート、Phase 1。残機制はPhase 2)', () => {
+  /** 無敵なし設定で連続被弾させて死亡状態まで持っていく */
+  function kill(fsm: PlayerFsm, t: Tuning): void {
+    for (let i = 0; i < MAX_HP; i++) {
+      fsm.applyHit(t);
+      advance(fsm, t, t.hurtStun + FIXED_DT);
+    }
+    expect(fsm.state).toBe('dead');
+  }
+
+  it('死亡後のresetで待機・HP全快に戻る', () => {
+    const t = makeTuning();
+    t.invulnTime = 0;
+    const fsm = new PlayerFsm();
+    kill(fsm, t);
+    fsm.reset();
+    expect(fsm.state).toBe('idle');
+    expect(fsm.hp).toBe(MAX_HP);
+  });
+
+  it('reset後は再び斬撃・被弾を受け付ける', () => {
+    const t = makeTuning();
+    t.invulnTime = 0;
+    const fsm = new PlayerFsm();
+    kill(fsm, t);
+    fsm.reset();
+    const ev = fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(ev.slashStarted).toBe(1);
+    expect(fsm.applyHit(t)).toBe('hurt');
+  });
+
+  it('resetで被弾後無敵も解除される(復活直後から通常のダメージ判定)', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.applyHit(t);
+    expect(fsm.invulnRemaining).toBeGreaterThan(0);
+    fsm.reset();
+    expect(fsm.invulnRemaining).toBe(0);
+    expect(fsm.applyHit(t)).toBe('hurt'); // 無敵が残っていればignoredになるはず
+  });
+});
+
 describe('斬撃の当たり判定(attackHitbox)', () => {
   it('振りの前半30%は判定なし、有効フレームで前方に出る', () => {
     const t = makeTuning();

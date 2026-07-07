@@ -123,6 +123,17 @@ export class PlayerFsm {
     return events;
   }
 
+  /** 復活(Phase 1: 死亡後の自動リスタート用。残機制はPhase 2で実装) */
+  reset(): void {
+    this.state = 'idle';
+    this.hp = MAX_HP;
+    this.stateTime = 0;
+    this.invulnTimer = 0;
+    this.airSlashUsed = false;
+    this.slashBuffered = false;
+    this.airSlash = false;
+  }
+
   /**
    * 被弾(敵との接触など)。無敵時間中を除き全状態に割り込む(SPEC 6.3)。
    * 無敵はのけぞりを覆うよう被弾の瞬間から数える(のけぞり中の連続被弾防止)。
