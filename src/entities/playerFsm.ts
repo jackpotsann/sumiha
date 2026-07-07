@@ -1,0 +1,193 @@
+// プレイヤーの状態機械(SPEC 6.3)。純ロジック — Pixiに依存しない。
+// Phase 1の範囲: 待機/移動/空中/斬撃1〜3/被弾/死亡。
+// 回避・パリィ・溜め・一閃はPhase 2/3で追加する(入力自体がまだ存在しない)。
+// 遷移表(SPEC 6.3)の各行は tests/playerFsm.test.ts のケースに対応する。
+import type { Rect } from '../core/aabb';
+import type { Tuning } from '../core/tuning';
+
+export type PlayerState =
+  | 'idle'
+  | 'run'
+  | 'air'
+  | 'slash1'
+  | 'slash2'
+  | 'slash3'
+  | 'hurt'
+  | 'dead';
+
+export type Facing = -1 | 1;
+
+export interface FsmInput {
+  slashPressed: boolean;
+  moveX: -1 | 0 | 1;
+  onGround: boolean;
+}
+
+export interface FsmEvents {
+  /** このフレームで斬撃が始まった段(0=なし) */
+  slashStarted: 0 | 1 | 2 | 3;
+}
+
+export type HitResult = 'ignored' | 'hurt' | 'dead';
+
+export const MAX_HP = 5; // SPEC 6.1: 「正」の5画
+
+// 斬撃の当たり判定(プレイヤー基準のローカル矩形)。段が進むほどリーチが伸びる。
+// SPEC 6.1の調整対象ではないため定数(必要になればtuningへ昇格)。
+const SLASH_HITBOXES: Record<'slash1' | 'slash2' | 'slash3', Rect> = {
+  slash1: { x: 10, y: -75, w: 60, h: 85 }, // 縦: 頭上から足元へ
+  slash2: { x: 5, y: -55, w: 95, h: 55 }, // 横: 前方へ広く
+  slash3: { x: 0, y: -70, w: 135, h: 90 }, // 払い: 最大リーチ
+};
+// 振り始めの「溜め」の間は判定を出さない(振りの前半30%以降が有効)
+const HIT_ACTIVE_FROM = 0.3;
+
+export class PlayerFsm {
+  state: PlayerState = 'idle';
+  hp = MAX_HP;
+  facing: Facing = 1;
+  private stateTime = 0;
+  private invulnTimer = 0;
+  private airSlashUsed = false;
+  private slashBuffered = false;
+  private airSlash = false; // 現在の斬撃が空中で出したものか
+
+  /** 被弾後無敵の残り(HUD・点滅表示用に公開) */
+  get invulnRemaining(): number {
+    return this.invulnTimer;
+  }
+
+  private isSlashing(): boolean {
+    return this.state === 'slash1' || this.state === 'slash2' || this.state === 'slash3';
+  }
+
+  /** 地上斬撃・被弾・死亡中は移動をロックする(SPEC 6.3: 振り切る)。空中斬撃は空中制御を残す */
+  blocksMovement(): boolean {
+    if (this.isSlashing()) return !this.airSlash;
+    return this.state === 'hurt' || this.state === 'dead';
+  }
+
+  /** 遷移表: 斬撃1〜3・被弾・死亡からジャンプへは遷移できない */
+  blocksJump(): boolean {
+    return this.isSlashing() || this.state === 'hurt' || this.state === 'dead';
+  }
+
+  /**
+   * 1ロジックフレーム分の状態更新。
+   * 物理(Player)の更新前に呼び、blocksMovement/blocksJump で入力を絞る。
+   */
+  update(dt: number, input: FsmInput, t: Tuning): FsmEvents {
+    const events: FsmEvents = { slashStarted: 0 };
+    this.stateTime += dt;
+    this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    if (input.onGround) this.airSlashUsed = false;
+
+    if (this.state === 'dead') return events;
+
+    // 向きの更新(行動がロックされていない時だけ)
+    if (!this.blocksMovement() && input.moveX !== 0) this.facing = input.moveX;
+
+    switch (this.state) {
+      case 'idle':
+      case 'run':
+      case 'air': {
+        if (input.slashPressed && this.tryStartSlash(input.onGround, events)) break;
+        // 非行動状態は物理の実態から導出する
+        this.state = input.onGround ? (input.moveX !== 0 ? 'run' : 'idle') : 'air';
+        break;
+      }
+      case 'slash1':
+      case 'slash2': {
+        // 次段の先行入力(遷移表: 斬撃1→斬撃2、斬撃2→斬撃3 ✅)。空中は1段のみ
+        if (input.slashPressed && !this.airSlash) this.slashBuffered = true;
+        const dur = this.state === 'slash1' ? t.slash1Duration : t.slash2Duration;
+        if (this.stateTime >= dur) {
+          if (this.slashBuffered) {
+            this.startSlash(this.state === 'slash1' ? 2 : 3, events);
+          } else {
+            this.toNeutral(input);
+          }
+        }
+        break;
+      }
+      case 'slash3': {
+        // 払いは振り切る(遷移表: 全て❌)。振り+後隙が明けるまで何も受け付けない
+        if (this.stateTime >= t.slash3Duration + t.slash3Recovery) this.toNeutral(input);
+        break;
+      }
+      case 'hurt': {
+        if (this.stateTime >= t.hurtStun) this.toNeutral(input);
+        break;
+      }
+    }
+    return events;
+  }
+
+  /**
+   * 被弾(敵との接触など)。無敵時間中を除き全状態に割り込む(SPEC 6.3)。
+   * 無敵はのけぞりを覆うよう被弾の瞬間から数える(のけぞり中の連続被弾防止)。
+   */
+  applyHit(t: Tuning): HitResult {
+    if (this.state === 'dead' || this.invulnTimer > 0) return 'ignored';
+    this.hp -= 1;
+    this.slashBuffered = false;
+    this.stateTime = 0;
+    if (this.hp <= 0) {
+      this.state = 'dead';
+      return 'dead';
+    }
+    this.state = 'hurt';
+    this.invulnTimer = t.invulnTime;
+    return 'hurt';
+  }
+
+  /**
+   * 現在の斬撃の当たり判定(ワールド座標)。有効フレーム外なら null。
+   * px,py はプレイヤー矩形の左上、w,h はその大きさ。
+   */
+  attackHitbox(px: number, py: number, w: number, h: number, t: Tuning): Rect | null {
+    if (!this.isSlashing()) return null;
+    const dur =
+      this.state === 'slash1'
+        ? t.slash1Duration
+        : this.state === 'slash2'
+          ? t.slash2Duration
+          : t.slash3Duration;
+    if (this.stateTime < dur * HIT_ACTIVE_FROM || this.stateTime > dur) return null;
+
+    const local = SLASH_HITBOXES[this.state as 'slash1' | 'slash2' | 'slash3'];
+    const cx = px + w / 2;
+    const feetY = py + h;
+    // facing=1 なら右へ、-1 なら左へ反転(localのxは前方距離)
+    const x = this.facing === 1 ? cx + local.x : cx - local.x - local.w;
+    return { x, y: feetY + local.y, w: local.w, h: local.h };
+  }
+
+  private tryStartSlash(onGround: boolean, events: FsmEvents): boolean {
+    if (!onGround) {
+      // 遷移表: 空中は斬撃1段のみ(1回の滞空につき1回)
+      if (this.airSlashUsed) return false;
+      this.airSlashUsed = true;
+      this.airSlash = true;
+      this.startSlash(1, events);
+      return true;
+    }
+    this.airSlash = false;
+    this.startSlash(1, events);
+    return true;
+  }
+
+  private startSlash(stage: 1 | 2 | 3, events: FsmEvents): void {
+    this.state = stage === 1 ? 'slash1' : stage === 2 ? 'slash2' : 'slash3';
+    this.stateTime = 0;
+    this.slashBuffered = false;
+    events.slashStarted = stage;
+  }
+
+  private toNeutral(input: FsmInput): void {
+    this.state = input.onGround ? (input.moveX !== 0 ? 'run' : 'idle') : 'air';
+    this.stateTime = 0;
+    this.airSlash = false;
+    this.slashBuffered = false;
+  }
+}

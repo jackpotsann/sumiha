@@ -39,4 +39,12 @@ describe('KeyboardState(論理入力への変換)', () => {
     kb.handleKeyDown('Space', true); // OS由来のリピート
     expect(kb.read().jumpPressed).toBe(false);
   });
+
+  it('斬撃(J)はエッジ検出され、フレーム末で消える(SPEC 6.2)', () => {
+    const kb = new KeyboardState();
+    kb.handleKeyDown('KeyJ', false);
+    expect(kb.read().slashPressed).toBe(true);
+    kb.endFrame();
+    expect(kb.read().slashPressed).toBe(false); // 押しっぱなしでも再発火しない
+  });
 });

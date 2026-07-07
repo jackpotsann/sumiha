@@ -1,0 +1,228 @@
+// プレイヤー状態機械(SPEC 6.3 遷移表)のテスト。
+// CLAUDE.mdの規約どおり、遷移表の各行をテストケースに対応させる。
+// Phase 1範囲: 待機/移動/空中/斬撃1〜3/被弾/死亡(回避・パリィ・溜めはPhase 2/3)。
+import { describe, expect, it } from 'vitest';
+import { FIXED_DT } from '../src/core/game';
+import type { Tuning } from '../src/core/tuning';
+import { tuning as defaultTuning } from '../src/core/tuning';
+import type { FsmInput } from '../src/entities/playerFsm';
+import { MAX_HP, PlayerFsm } from '../src/entities/playerFsm';
+
+function makeTuning(): Tuning {
+  return { ...defaultTuning };
+}
+
+function input(over: Partial<FsmInput> = {}): FsmInput {
+  return { slashPressed: false, moveX: 0, onGround: true, ...over };
+}
+
+/** 指定秒数ぶん更新して時間を進める */
+function advance(fsm: PlayerFsm, t: Tuning, seconds: number, base: Partial<FsmInput> = {}): void {
+  const steps = Math.ceil(seconds / FIXED_DT);
+  for (let i = 0; i < steps; i++) fsm.update(FIXED_DT, input(base), t);
+}
+
+describe('遷移表: 待機/移動 → 斬撃・ジャンプ ✅', () => {
+  it('待機から斬撃1に入る', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    const ev = fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(fsm.state).toBe('slash1');
+    expect(ev.slashStarted).toBe(1);
+  });
+
+  it('移動から斬撃1に入る', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ moveX: 1 }), t);
+    expect(fsm.state).toBe('run');
+    fsm.update(FIXED_DT, input({ moveX: 1, slashPressed: true }), t);
+    expect(fsm.state).toBe('slash1');
+  });
+
+  it('待機/移動はジャンプを妨げない', () => {
+    const fsm = new PlayerFsm();
+    expect(fsm.blocksJump()).toBe(false);
+    expect(fsm.blocksMovement()).toBe(false);
+  });
+});
+
+describe('遷移表: 空中 → 斬撃✅(1段のみ)', () => {
+  it('空中で斬撃1が出る', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ onGround: false }), t);
+    expect(fsm.state).toBe('air');
+    const ev = fsm.update(FIXED_DT, input({ onGround: false, slashPressed: true }), t);
+    expect(ev.slashStarted).toBe(1);
+  });
+
+  it('空中斬撃は2段目に派生しない(1段のみ)', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ onGround: false }), t);
+    fsm.update(FIXED_DT, input({ onGround: false, slashPressed: true }), t);
+    expect(fsm.state).toBe('slash1');
+    // 振り中に連打しても…
+    fsm.update(FIXED_DT, input({ onGround: false, slashPressed: true }), t);
+    advance(fsm, t, t.slash1Duration, { onGround: false });
+    expect(fsm.state).toBe('air'); // 2段目に行かず空中に戻る
+  });
+
+  it('1回の滞空につき空中斬撃は1回まで(着地でリセット)', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ onGround: false }), t);
+    fsm.update(FIXED_DT, input({ onGround: false, slashPressed: true }), t);
+    advance(fsm, t, t.slash1Duration + FIXED_DT, { onGround: false });
+    // 同じ滞空中の2回目は拒否される
+    const ev2 = fsm.update(FIXED_DT, input({ onGround: false, slashPressed: true }), t);
+    expect(ev2.slashStarted).toBe(0);
+    expect(fsm.state).toBe('air');
+    // 着地すると再び出せる
+    fsm.update(FIXED_DT, input({ onGround: true }), t);
+    const ev3 = fsm.update(FIXED_DT, input({ onGround: false, slashPressed: true }), t);
+    expect(ev3.slashStarted).toBe(1);
+  });
+});
+
+describe('遷移表: 斬撃1→斬撃2→斬撃3 ✅ / 斬撃中ジャンプ❌', () => {
+  it('斬撃1中の入力で斬撃2へ、さらに斬撃3へつながる', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    // 振り中に次段を先行入力
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    advance(fsm, t, t.slash1Duration);
+    expect(fsm.state).toBe('slash2');
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    advance(fsm, t, t.slash2Duration);
+    expect(fsm.state).toBe('slash3');
+  });
+
+  it('入力がなければコンボは途切れて待機に戻る', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    advance(fsm, t, t.slash1Duration + FIXED_DT);
+    expect(fsm.state).toBe('idle');
+  });
+
+  it('斬撃中はジャンプ・移動がロックされる', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(fsm.blocksJump()).toBe(true);
+    expect(fsm.blocksMovement()).toBe(true);
+  });
+});
+
+describe('遷移表: 斬撃3(払い)は振り切る(全て❌、後隙0.3s)', () => {
+  function toSlash3(fsm: PlayerFsm, t: Tuning): void {
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    advance(fsm, t, t.slash1Duration);
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    advance(fsm, t, t.slash2Duration);
+    expect(fsm.state).toBe('slash3');
+  }
+
+  it('斬撃3中の斬撃入力は無視される(4段目は存在しない)', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    toSlash3(fsm, t);
+    const ev = fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(ev.slashStarted).toBe(0);
+    expect(fsm.state).toBe('slash3');
+  });
+
+  it('振り時間+後隙が明けるまで斬撃3のまま、明けたら待機に戻る', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    toSlash3(fsm, t);
+    // 後隙の途中はまだslash3(連打しても無視)
+    advance(fsm, t, t.slash3Duration + t.slash3Recovery * 0.5, { slashPressed: true });
+    expect(fsm.state).toBe('slash3');
+    advance(fsm, t, t.slash3Recovery, {});
+    expect(fsm.state).toBe('idle');
+  });
+});
+
+describe('遷移表: 被弾(のけぞり0.3s→無敵0.8s)・死亡', () => {
+  it('被弾は斬撃中にも割り込む', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(fsm.state).toBe('slash1');
+    expect(fsm.applyHit(t)).toBe('hurt');
+    expect(fsm.state).toBe('hurt');
+    expect(fsm.hp).toBe(MAX_HP - 1);
+  });
+
+  it('被弾中は全アクション不可、のけぞり明けで復帰する', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.applyHit(t);
+    expect(fsm.blocksMovement()).toBe(true);
+    expect(fsm.blocksJump()).toBe(true);
+    advance(fsm, t, t.hurtStun + FIXED_DT);
+    expect(fsm.state).toBe('idle');
+  });
+
+  it('無敵時間中の追撃は無効(SPEC 6.1: 0.8s)', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    expect(fsm.applyHit(t)).toBe('hurt');
+    expect(fsm.applyHit(t)).toBe('ignored'); // 直後
+    advance(fsm, t, t.invulnTime * 0.8);
+    expect(fsm.applyHit(t)).toBe('ignored'); // まだ無敵内
+    advance(fsm, t, t.invulnTime * 0.3);
+    expect(fsm.applyHit(t)).toBe('hurt'); // 無敵明け
+  });
+
+  it('HPが尽きると死亡し、以後の被弾・入力を受け付けない', () => {
+    const t = makeTuning();
+    t.invulnTime = 0; // テスト簡略化: 無敵なしで連続被弾させる
+    const fsm = new PlayerFsm();
+    for (let i = 0; i < MAX_HP - 1; i++) {
+      expect(fsm.applyHit(t)).toBe('hurt');
+      advance(fsm, t, t.hurtStun + FIXED_DT);
+    }
+    expect(fsm.applyHit(t)).toBe('dead');
+    expect(fsm.state).toBe('dead');
+    expect(fsm.applyHit(t)).toBe('ignored');
+    const ev = fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(ev.slashStarted).toBe(0);
+    expect(fsm.state).toBe('dead');
+  });
+});
+
+describe('斬撃の当たり判定(attackHitbox)', () => {
+  it('振りの前半30%は判定なし、有効フレームで前方に出る', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(fsm.attackHitbox(100, 540, 40, 80, t)).toBeNull(); // 出始め
+    advance(fsm, t, t.slash1Duration * 0.4);
+    const box = fsm.attackHitbox(100, 540, 40, 80, t);
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThan(100 + 40 / 2); // 右向き: 中心より前方
+  });
+
+  it('左向きなら判定も左側に反転する', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ moveX: -1 }), t); // 左を向く
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    advance(fsm, t, t.slash1Duration * 0.4);
+    const box = fsm.attackHitbox(100, 540, 40, 80, t);
+    expect(box).not.toBeNull();
+    expect(box!.x + box!.w).toBeLessThan(100 + 40 / 2 + 1); // 中心より左側
+  });
+
+  it('非斬撃状態では判定なし', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    expect(fsm.attackHitbox(100, 540, 40, 80, t)).toBeNull();
+  });
+});

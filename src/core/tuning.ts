@@ -13,6 +13,15 @@ export interface Tuning {
   splatterSpeed: number; // 飛沫の基準初速 px/s
   splatterGravity: number; // 飛沫にかかる重力 px/s^2(プレイヤー重力とは別)
   strokeScratchiness: number; // 筆致のかすれ率 0-1
+  // --- 戦闘(Phase 1、SPEC 6.1/6.3)---
+  slash1Duration: number; // s 斬撃1段(縦)の振り時間
+  slash2Duration: number; // s 斬撃2段(横)の振り時間
+  slash3Duration: number; // s 斬撃3段(払い)の振り時間
+  slash3Recovery: number; // s 斬撃3の後隙(SPEC 6.3: 0.3s)
+  hurtStun: number; // s 被弾のけぞり(SPEC 6.3: 0.3s)
+  invulnTime: number; // s 被弾後無敵(SPEC 6.1: 0.8s)
+  seVolume: number; // SE音量 0-1(SPEC 8: SEパラメータもパネル調整)
+  seBrightness: number; // 斬撃SEのフィルタ中心周波数 Hz
 }
 
 export const tuning: Tuning = {
@@ -26,6 +35,14 @@ export const tuning: Tuning = {
   splatterSpeed: 420,
   splatterGravity: 1800,
   strokeScratchiness: 0.35,
+  slash1Duration: 0.22,
+  slash2Duration: 0.26,
+  slash3Duration: 0.42,
+  slash3Recovery: 0.3,
+  hurtStun: 0.3,
+  invulnTime: 0.8,
+  seVolume: 0.5,
+  seBrightness: 1800,
 };
 
 export interface TuningSliderDef {
@@ -48,4 +65,12 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { key: 'splatterSpeed', label: '飛沫の初速 (px/s)', min: 100, max: 1200, step: 20 },
   { key: 'splatterGravity', label: '飛沫の重力 (px/s²)', min: 300, max: 4000, step: 50 },
   { key: 'strokeScratchiness', label: '筆のかすれ率', min: 0, max: 1, step: 0.05 },
+  { key: 'slash1Duration', label: '斬撃1 振り時間 (s)', min: 0.1, max: 0.6, step: 0.02 },
+  { key: 'slash2Duration', label: '斬撃2 振り時間 (s)', min: 0.1, max: 0.6, step: 0.02 },
+  { key: 'slash3Duration', label: '斬撃3 振り時間 (s)', min: 0.2, max: 0.8, step: 0.02 },
+  { key: 'slash3Recovery', label: '斬撃3 後隙 (s)', min: 0, max: 0.8, step: 0.05 },
+  { key: 'hurtStun', label: '被弾のけぞり (s)', min: 0.1, max: 0.8, step: 0.05 },
+  { key: 'invulnTime', label: '被弾後無敵 (s)', min: 0, max: 2, step: 0.1 },
+  { key: 'seVolume', label: 'SE音量', min: 0, max: 1, step: 0.05 },
+  { key: 'seBrightness', label: '斬撃SE明るさ (Hz)', min: 400, max: 4000, step: 100 },
 ];

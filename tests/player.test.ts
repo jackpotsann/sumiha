@@ -15,7 +15,7 @@ function makeTuning(): Tuning {
 }
 
 function input(over: Partial<InputSnapshot> = {}): InputSnapshot {
-  return { moveX: 0, jumpPressed: false, jumpHeld: false, ...over };
+  return { moveX: 0, jumpPressed: false, jumpHeld: false, slashPressed: false, ...over };
 }
 
 /** 接地済みプレイヤーを作る */
