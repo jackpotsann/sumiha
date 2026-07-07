@@ -33,7 +33,7 @@ async function boot(): Promise<void> {
   attachKeyboard(window, keyboard);
 
   const scenes = new SceneManager();
-  scenes.change(new PlayScene(root, keyboard));
+  scenes.change(new PlayScene(root, keyboard, app.renderer));
 
   const panel = new DebugPanel(document.body);
   attachDebugToggles(window, panel);
