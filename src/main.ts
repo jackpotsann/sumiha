@@ -1,0 +1,50 @@
+// エントリポイント。Pixi初期化・レターボックス適用・入力とループの接続。
+// ここは描画層なのでPixi APIに触ってよい(ロジックはcore/entitiesに置く)。
+import { Application, Container } from 'pixi.js';
+import { COLOR_WASHI } from './core/constants';
+import { attachDebugToggles, DebugPanel } from './core/debugPanel';
+import { GameLoop } from './core/game';
+import { attachKeyboard, KeyboardState } from './core/input';
+import { SceneManager } from './core/scene';
+import { computeViewport } from './core/viewport';
+import { PlayScene } from './scenes/playScene';
+
+async function boot(): Promise<void> {
+  const app = new Application();
+  await app.init({
+    backgroundColor: COLOR_WASHI,
+    resizeTo: window,
+    antialias: true,
+  });
+  document.body.appendChild(app.canvas);
+
+  // 論理座標(1280×720)のルートコンテナ。レターボックスはここのscale/positionで表現
+  const root = new Container();
+  app.stage.addChild(root);
+  const applyViewport = (): void => {
+    const vp = computeViewport(app.renderer.width, app.renderer.height);
+    root.scale.set(vp.scale);
+    root.position.set(vp.offsetX, vp.offsetY);
+  };
+  applyViewport();
+  app.renderer.on('resize', applyViewport);
+
+  const keyboard = new KeyboardState();
+  attachKeyboard(window, keyboard);
+
+  const scenes = new SceneManager();
+  scenes.change(new PlayScene(root, keyboard));
+
+  const panel = new DebugPanel(document.body);
+  attachDebugToggles(window, panel);
+
+  const loop = new GameLoop();
+  app.ticker.add((ticker) => {
+    const steps = loop.advance(ticker.deltaMS, (dt) => scenes.update(dt));
+    // ロジックが1回でも走ったフレームだけエッジをリセット(入力の取りこぼし防止)
+    if (steps > 0) keyboard.endFrame();
+    panel.setFps(ticker.FPS);
+  });
+}
+
+void boot();
