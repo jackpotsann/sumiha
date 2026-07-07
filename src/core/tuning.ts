@@ -22,6 +22,7 @@ export interface Tuning {
   invulnTime: number; // s 被弾後無敵(SPEC 6.1: 0.8s)
   seVolume: number; // SE音量 0-1(SPEC 8: SEパラメータもパネル調整)
   seBrightness: number; // 斬撃SEのフィルタ中心周波数 Hz
+  seWeight: number; // 斬撃SEの重厚さ 0-1(低域「ドンッ」レイヤーの量)
   hitstopNormalMs: number; // ms 通常ヒットストップ(SPEC 6.1: 40ms)
 }
 
@@ -44,6 +45,7 @@ export const tuning: Tuning = {
   invulnTime: 2.0, // Phase 1実機調整で確定(2026-07-08)
   seVolume: 0.5,
   seBrightness: 1800,
+  seWeight: 0.7,
   hitstopNormalMs: 40,
 };
 
@@ -87,5 +89,6 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { key: 'invulnTime', label: '被弾後無敵 (s)', min: 0, max: 2, step: 0.1 },
   { key: 'seVolume', label: 'SE音量', min: 0, max: 1, step: 0.05 },
   { key: 'seBrightness', label: '斬撃SE明るさ (Hz)', min: 400, max: 4000, step: 100 },
+  { key: 'seWeight', label: '斬撃SE重厚さ', min: 0, max: 1, step: 0.05 },
   { key: 'hitstopNormalMs', label: 'ヒットストップ (ms)', min: 0, max: 200, step: 10 },
 ];
