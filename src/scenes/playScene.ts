@@ -1,20 +1,26 @@
-// プレイシーン(Phase 1進行中)。和紙背景の上に筆致の地面と矩形プレイヤーを描く。
-// ロジック(Player/InkSplatterSystem)とPixi描画の橋渡しはこのクラスだけが行う。
+// プレイシーン(Phase 1)。ロジック(Player/FSM/敵/飛沫)とPixi描画の橋渡しは
+// このクラスだけが行う。敵のスポーンはPhase 1のデモ用ウェーブ(ステージJSON駆動はPhase 2)。
 import { Container, Graphics } from 'pixi.js';
 import type { Renderer } from 'pixi.js';
+import { playSlashSe } from '../audio/slashSe';
+import { aabbOverlap } from '../core/aabb';
 import {
+  COLOR_SHU,
   COLOR_SUMI_DARK,
   COLOR_SUMI_MID,
   GROUND_Y,
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
 } from '../core/constants';
-import { playSlashSe } from '../audio/slashSe';
 import type { InputSnapshot, InputSource } from '../core/input';
 import type { Scene } from '../core/scene';
-import { tuning } from '../core/tuning';
+import { debugFlags, tuning } from '../core/tuning';
+import { Enemy } from '../entities/enemies';
+import type { EnemyKind } from '../entities/enemies';
+import { EnemyView } from '../entities/enemyView';
 import { Player } from '../entities/player';
 import { PlayerFsm } from '../entities/playerFsm';
+import { PlayerBrushView } from '../entities/playerView';
 import { BrushStrokeView } from '../ink/brushRender';
 import { buildStroke } from '../ink/brushStroke';
 import type { Vec2 } from '../ink/brushStroke';
@@ -33,21 +39,40 @@ const SLASH_DRAW_TIME = 0.07;
 const SLASH_HOLD_TIME = 0.12;
 const SLASH_FADE_TIME = 0.28;
 
+// 敵スポーン(Phase 1デモ用): 墨足軽は3体前後で群れる(SPEC 6.4)、飛墨は1羽
+const MAX_ASHIGARU = 3;
+const ASHIGARU_SPAWN_INTERVAL = 3.5;
+const CROW_SPAWN_INTERVAL = 8;
+const SPAWN_DISTANCE = 420; // プレイヤーからの出現距離
+const CROW_TRAIL_INTERVAL = 0.12; // 飛行軌跡の飛沫間隔(SPEC 5.7)
+
 interface SlashEffect {
   view: BrushStrokeView;
   age: number;
 }
 
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
 export class PlayScene implements Scene {
   private readonly container = new Container();
   private readonly player: Player;
-  private readonly playerView = new Graphics();
+  private readonly playerBrush = new PlayerBrushView();
   private readonly splatter = new InkSplatterSystem(SPLATTER_CAPACITY, SPLATTER_SEED);
   private readonly splatterView = new InkSplatterView();
   private readonly stains: InkStainLayer;
   private readonly fsm = new PlayerFsm();
   private readonly slashEffects: SlashEffect[] = [];
+  private readonly enemies: Enemy[] = [];
+  private readonly enemyViews = new Map<Enemy, EnemyView>();
+  private readonly enemyLayer = new Container();
+  private readonly hitboxOverlay = new Graphics();
   private slashSeed = 1; // 振りごとに変えて軌跡の表情を散らす
+  private swingId = 0; // 同じ振りの多段ヒット防止
+  private hitstopTimer = 0; // ヒットストップ(SPEC 6.1)中はロジックを止める
+  private ashigaruTimer = 1.2;
+  private crowTimer = 4;
   private groundStroke: BrushStrokeView | null = null;
   private groundScratchiness = -1; // スライダー変更検知用
   private wasOnGround = false;
@@ -72,32 +97,38 @@ export class PlayScene implements Scene {
       .rect(0, GROUND_Y + 6, LOGICAL_WIDTH, LOGICAL_HEIGHT - GROUND_Y - 6)
       .fill({ color: COLOR_SUMI_DARK, alpha: 0.9 });
 
-    // 矩形プレイヤー(Step Cで筆致化)
-    this.playerView
-      .rect(0, 0, this.player.width, this.player.height)
-      .fill({ color: COLOR_SUMI_DARK });
-
     this.container.addChild(
       frame,
       ground,
       this.stains.sprite,
-      this.playerView,
+      this.enemyLayer,
+      this.playerBrush.view,
       this.splatterView.view,
+      this.hitboxOverlay,
     );
     this.rebuildGroundStroke();
     this.stage.addChild(this.container);
-    this.syncView();
   }
 
   update(dt: number): void {
+    // ヒットストップ: 世界ごと一瞬止める(描画は直前の状態で静止)
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer -= dt;
+      return;
+    }
+
     const raw = this.input.read();
 
     // 状態機械を物理より先に更新し、状態に応じて物理への入力を絞る(SPEC 6.3)
-    const events = this.fsm.update(dt, {
-      slashPressed: raw.slashPressed,
-      moveX: raw.moveX,
-      onGround: this.player.onGround,
-    }, tuning);
+    const events = this.fsm.update(
+      dt,
+      {
+        slashPressed: raw.slashPressed,
+        moveX: raw.moveX,
+        onGround: this.player.onGround,
+      },
+      tuning,
+    );
     if (events.slashStarted !== 0) this.onSlashStarted(events.slashStarted);
 
     const filtered: InputSnapshot = {
@@ -125,6 +156,10 @@ export class PlayScene implements Scene {
     }
     this.wasOnGround = this.player.onGround;
 
+    this.updateEnemies(dt);
+    this.updateCombat();
+    this.updateSpawner(dt);
+
     const landed = this.splatter.update(dt, tuning.splatterGravity, GROUND_Y + 4);
     this.stains.bake(landed);
     this.updateSlashEffects(dt);
@@ -132,14 +167,167 @@ export class PlayScene implements Scene {
     // かすれ率スライダーが動いたら地面の筆致を作り直す(変更時のみ)
     if (tuning.strokeScratchiness !== this.groundScratchiness) this.rebuildGroundStroke();
 
-    this.syncView();
+    // 描画への反映
+    this.playerBrush.sync(dt, this.player, this.fsm);
+    for (const [, view] of this.enemyViews) view.sync();
     this.splatterView.draw(this.splatter.particles);
+    this.drawHitboxes();
+  }
+
+  exit(): void {
+    this.stage.removeChild(this.container);
+    for (const fx of this.slashEffects) fx.view.destroy();
+    this.slashEffects.length = 0;
+    for (const [, view] of this.enemyViews) view.destroy();
+    this.enemyViews.clear();
+    this.groundStroke?.destroy();
+    this.playerBrush.destroy();
+    this.splatterView.destroy();
+    this.stains.destroy();
+    this.container.destroy({ children: true });
+  }
+
+  private playerCenterX(): number {
+    return this.player.x + this.player.width / 2;
+  }
+
+  /** 敵の更新・飛墨の軌跡飛沫・消滅した敵の掃除 */
+  private updateEnemies(dt: number): void {
+    const ctx = {
+      playerX: this.playerCenterX(),
+      playerY: this.player.y + this.player.height / 2,
+      groundY: GROUND_Y,
+    };
+    for (const e of this.enemies) {
+      e.update(dt, ctx);
+      // 飛墨は飛行軌跡に小さな飛沫を点々と落とす(SPEC 5.7: 予兆の視覚化)
+      if (e.kind === 'crow' && e.state === 'active') {
+        e.trailTimer += dt;
+        if (e.trailTimer >= CROW_TRAIL_INTERVAL) {
+          e.trailTimer = 0;
+          this.splatter.emit({
+            x: e.x,
+            y: e.y - e.h / 2,
+            dirX: 0,
+            dirY: 1,
+            speed: 30,
+            count: 1,
+            spread: 0.6,
+          });
+        }
+      }
+    }
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.state === 'gone') {
+        this.enemyViews.get(e)?.destroy();
+        this.enemyViews.delete(e);
+        this.enemies.splice(i, 1);
+      }
+    }
+  }
+
+  /** 斬撃→敵、敵→プレイヤー(接触ダメージ)の当たり判定 */
+  private updateCombat(): void {
+    const attackBox = this.fsm.attackHitbox(
+      this.player.x,
+      this.player.y,
+      this.player.width,
+      this.player.height,
+      tuning,
+    );
+    if (attackBox) {
+      const damage = this.fsm.state === 'slash3' ? 2 : 1; // 払いは重い
+      for (const e of this.enemies) {
+        if (e.hitBySwing === this.swingId) continue;
+        const hb = e.hitbox();
+        if (!hb || !aabbOverlap(attackBox, hb)) continue;
+        e.hitBySwing = this.swingId;
+        const died = e.applyHit(damage);
+        this.hitstopTimer = tuning.hitstopNormalMs / 1000;
+
+        // 手応えの飛沫(撃破時は四散、SPEC 5.5)
+        const dir = e.x >= this.playerCenterX() ? 1 : -1;
+        this.splatter.emit({
+          x: e.x,
+          y: e.y - e.h / 2,
+          dirX: dir,
+          dirY: -0.5,
+          speed: tuning.splatterSpeed * (died ? 1.4 : 0.8),
+          count: Math.round(tuning.splatterCount * (died ? 1.6 : 0.7)),
+          spread: died ? 5 : 1.6,
+        });
+        // 地上の敵は足元に大きな染みを残す(SPEC 5.5: 撃破)
+        if (died && e.kind === 'ashigaru') {
+          this.stains.bake([{ x: e.x, y: GROUND_Y + 4, radius: 11, vx: dir * 120, vy: 0 }]);
+        }
+      }
+    }
+
+    // 接触ダメージ(無敵チートON時は素通り)
+    if (!debugFlags.invincible) {
+      const pRect = {
+        x: this.player.x,
+        y: this.player.y,
+        w: this.player.width,
+        h: this.player.height,
+      };
+      for (const e of this.enemies) {
+        const hb = e.hitbox();
+        if (!hb || !aabbOverlap(pRect, hb)) continue;
+        if (this.fsm.applyHit(tuning) !== 'ignored') {
+          // 被弾の飛沫(後方へ弾ける)
+          this.splatter.emit({
+            x: this.playerCenterX(),
+            y: this.player.y + 30,
+            dirX: -this.fsm.facing,
+            dirY: -0.6,
+            speed: tuning.splatterSpeed * 0.7,
+            count: 8,
+            spread: 1.2,
+          });
+          break;
+        }
+      }
+    }
+  }
+
+  /** Phase 1のデモ用スポーナー(ステージデータ駆動はPhase 2で置き換え) */
+  private updateSpawner(dt: number): void {
+    this.ashigaruTimer -= dt;
+    this.crowTimer -= dt;
+    const cx = this.playerCenterX();
+    const spawnX = (): number =>
+      clamp(
+        cx < LOGICAL_WIDTH / 2 ? cx + SPAWN_DISTANCE : cx - SPAWN_DISTANCE,
+        60,
+        LOGICAL_WIDTH - 60,
+      );
+
+    if (this.ashigaruTimer <= 0) {
+      this.ashigaruTimer = ASHIGARU_SPAWN_INTERVAL;
+      const count = this.enemies.filter((e) => e.kind === 'ashigaru').length;
+      if (count < MAX_ASHIGARU) this.spawnEnemy('ashigaru', spawnX());
+    }
+    if (this.crowTimer <= 0) {
+      this.crowTimer = CROW_SPAWN_INTERVAL;
+      if (!this.enemies.some((e) => e.kind === 'crow')) this.spawnEnemy('crow', spawnX());
+    }
+  }
+
+  private spawnEnemy(kind: EnemyKind, x: number): void {
+    const enemy = new Enemy(kind, x, GROUND_Y);
+    const view = new EnemyView(enemy);
+    this.enemies.push(enemy);
+    this.enemyViews.set(enemy, view);
+    this.enemyLayer.addChild(view.view);
   }
 
   /** 斬撃開始: 軌跡の筆致+方向に沿った飛沫+SE(SPEC 5.6/8) */
   private onSlashStarted(stage: 1 | 2 | 3): void {
+    this.swingId++;
     const f = this.fsm.facing;
-    const cx = this.player.x + this.player.width / 2;
+    const cx = this.playerCenterX();
     const feetY = this.player.y + this.player.height;
 
     // 段ごとの軌跡: 縦 → 横 → 払い(SPEC 6.2)。制御点はプレイヤー基準
@@ -216,14 +404,29 @@ export class PlayScene implements Scene {
     }
   }
 
-  exit(): void {
-    this.stage.removeChild(this.container);
-    for (const fx of this.slashEffects) fx.view.destroy();
-    this.slashEffects.length = 0;
-    this.groundStroke?.destroy();
-    this.splatterView.destroy();
-    this.stains.destroy();
-    this.container.destroy({ children: true });
+  /** 当たり判定の可視化(デバッグパネルのチェックボックス) */
+  private drawHitboxes(): void {
+    const g = this.hitboxOverlay;
+    g.clear();
+    if (!debugFlags.showHitboxes) return;
+    g.rect(this.player.x, this.player.y, this.player.width, this.player.height).stroke({
+      width: 1,
+      color: COLOR_SUMI_MID,
+    });
+    const attack = this.fsm.attackHitbox(
+      this.player.x,
+      this.player.y,
+      this.player.width,
+      this.player.height,
+      tuning,
+    );
+    if (attack) {
+      g.rect(attack.x, attack.y, attack.w, attack.h).stroke({ width: 1, color: COLOR_SHU });
+    }
+    for (const e of this.enemies) {
+      const hb = e.hitbox();
+      if (hb) g.rect(hb.x, hb.y, hb.w, hb.h).stroke({ width: 1, color: COLOR_SHU, alpha: 0.6 });
+    }
   }
 
   private rebuildGroundStroke(): void {
@@ -250,9 +453,5 @@ export class PlayScene implements Scene {
     this.groundStroke = new BrushStrokeView(geo);
     // 地面帯のすぐ上(染みスプライトの下)に差し込む
     this.container.addChildAt(this.groundStroke.view, 2);
-  }
-
-  private syncView(): void {
-    this.playerView.position.set(this.player.x, this.player.y);
   }
 }

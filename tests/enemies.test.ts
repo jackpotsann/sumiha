@@ -1,0 +1,100 @@
+// 敵ロジック(SPEC 6.4 / 5.5)の検証。
+// 出現0.6s(判定なし)→活動(移動・当たり判定)→撃破(dying→gone)を押さえる。
+import { describe, expect, it } from 'vitest';
+import { FIXED_DT } from '../src/core/game';
+import type { EnemyCtx } from '../src/entities/enemies';
+import { DEATH_DURATION, Enemy, SPAWN_DURATION } from '../src/entities/enemies';
+
+const GROUND_Y = 620;
+
+function ctx(over: Partial<EnemyCtx> = {}): EnemyCtx {
+  return { playerX: 200, playerY: 560, groundY: GROUND_Y, ...over };
+}
+
+function advance(e: Enemy, seconds: number, c: EnemyCtx = ctx()): void {
+  const steps = Math.ceil(seconds / FIXED_DT);
+  for (let i = 0; i < steps; i++) e.update(FIXED_DT, c);
+}
+
+describe('出現演出(SPEC 5.5: 0.6s)', () => {
+  it('出現中は当たり判定がなく、0.6sで活動状態になる', () => {
+    const e = new Enemy('ashigaru', 800, GROUND_Y);
+    expect(e.state).toBe('spawning');
+    expect(e.hitbox()).toBeNull();
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    expect(e.state).toBe('active');
+    expect(e.hitbox()).not.toBeNull();
+  });
+
+  it('出現中は斬っても死なない(判定なしの整合)', () => {
+    const e = new Enemy('ashigaru', 800, GROUND_Y);
+    expect(e.applyHit(9)).toBe(false);
+    expect(e.state).toBe('spawning');
+  });
+});
+
+describe('墨足軽(SPEC 6.4: 直進・接触ダメージ)', () => {
+  it('プレイヤーへ向かって歩き、向きが追従する', () => {
+    const e = new Enemy('ashigaru', 800, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    const x0 = e.x;
+    advance(e, 0.5, ctx({ playerX: 200 }));
+    expect(e.x).toBeLessThan(x0); // 左のプレイヤーへ接近
+    expect(e.facing).toBe(-1);
+    advance(e, 0.5, ctx({ playerX: 1200 }));
+    expect(e.facing).toBe(1);
+  });
+
+  it('HP2: 1発耐えて2発目で撃破される', () => {
+    const e = new Enemy('ashigaru', 800, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    expect(e.applyHit(1)).toBe(false);
+    expect(e.state).toBe('active');
+    expect(e.applyHit(1)).toBe(true);
+    expect(e.state).toBe('dying');
+  });
+
+  it('撃破後はdying(判定なし)→goneになる', () => {
+    const e = new Enemy('ashigaru', 800, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    e.applyHit(2);
+    expect(e.hitbox()).toBeNull(); // 死に際は当たらない
+    expect(e.applyHit(1)).toBe(false); // 多重撃破なし
+    advance(e, DEATH_DURATION + FIXED_DT);
+    expect(e.state).toBe('gone');
+  });
+});
+
+describe('飛墨(SPEC 6.4: 波状飛行・急降下)', () => {
+  it('基準高度のまわりを波状に飛ぶ', () => {
+    const e = new Enemy('crow', 1000, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    const c = ctx({ playerX: 0, playerY: 560 }); // 遠くのプレイヤーへ飛行継続
+    const ys: number[] = [];
+    for (let i = 0; i < 120; i++) {
+      e.update(FIXED_DT, c);
+      ys.push(e.y);
+    }
+    const min = Math.min(...ys);
+    const max = Math.max(...ys);
+    expect(max - min).toBeGreaterThan(30); // 上下に波打つ
+    expect(min).toBeGreaterThan(GROUND_Y - 320); // 高度圏内
+  });
+
+  it('プレイヤーが近づくと急降下して高度が下がる', () => {
+    const e = new Enemy('crow', 300, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    // プレイヤー直上に配置 → 急降下開始
+    const c = ctx({ playerX: 300, playerY: GROUND_Y - 40 });
+    const y0 = e.y;
+    advance(e, 0.4, c);
+    expect(e.y).toBeGreaterThan(y0 + 100); // 急速に降下
+  });
+
+  it('HP1: 一撃で墨に還る', () => {
+    const e = new Enemy('crow', 300, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    expect(e.applyHit(1)).toBe(true);
+    expect(e.state).toBe('dying');
+  });
+});

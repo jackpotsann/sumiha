@@ -22,6 +22,7 @@ export interface Tuning {
   invulnTime: number; // s 被弾後無敵(SPEC 6.1: 0.8s)
   seVolume: number; // SE音量 0-1(SPEC 8: SEパラメータもパネル調整)
   seBrightness: number; // 斬撃SEのフィルタ中心周波数 Hz
+  hitstopNormalMs: number; // ms 通常ヒットストップ(SPEC 6.1: 40ms)
 }
 
 export const tuning: Tuning = {
@@ -43,6 +44,19 @@ export const tuning: Tuning = {
   invulnTime: 0.8,
   seVolume: 0.5,
   seBrightness: 1800,
+  hitstopNormalMs: 40,
+};
+
+// デバッグ用フラグ(CLAUDE.md: 当たり判定の可視化ON/OFF・無敵チート)。
+// スライダーではなくチェックボックスとしてデバッグパネルに並ぶ。
+export interface DebugFlags {
+  showHitboxes: boolean;
+  invincible: boolean;
+}
+
+export const debugFlags: DebugFlags = {
+  showHitboxes: false,
+  invincible: false,
 };
 
 export interface TuningSliderDef {
@@ -73,4 +87,5 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { key: 'invulnTime', label: '被弾後無敵 (s)', min: 0, max: 2, step: 0.1 },
   { key: 'seVolume', label: 'SE音量', min: 0, max: 1, step: 0.05 },
   { key: 'seBrightness', label: '斬撃SE明るさ (Hz)', min: 400, max: 4000, step: 100 },
+  { key: 'hitstopNormalMs', label: 'ヒットストップ (ms)', min: 0, max: 200, step: 10 },
 ];

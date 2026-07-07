@@ -1,7 +1,7 @@
 // デバッグパネルの骨組み(Phase 0)。F1キー / 3本指タップで開閉(SPEC 6.1)。
 // tuning のスライダーとFPS表示のみ。当たり判定可視化・無敵・ステージ選択は
 // 対象機能の実装Phaseで追加する。
-import { TUNING_SLIDERS, tuning } from './tuning';
+import { TUNING_SLIDERS, debugFlags, tuning } from './tuning';
 
 const PANEL_STYLE = [
   'position:fixed',
@@ -41,7 +41,28 @@ export class DebugPanel {
       this.root.appendChild(this.buildSlider(def.key, def.label, def.min, def.max, def.step));
     }
 
+    // チェックボックス(CLAUDE.md: 当たり判定の可視化・無敵チート)
+    this.root.appendChild(this.buildCheckbox('showHitboxes', '当たり判定を表示'));
+    this.root.appendChild(this.buildCheckbox('invincible', '無敵'));
+
     parent.appendChild(this.root);
+  }
+
+  private buildCheckbox(key: keyof typeof debugFlags, label: string): HTMLElement {
+    const row = document.createElement('label');
+    row.style.display = 'block';
+    row.style.marginTop = '6px';
+
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = debugFlags[key];
+    box.addEventListener('change', () => {
+      debugFlags[key] = box.checked;
+    });
+
+    row.appendChild(box);
+    row.appendChild(document.createTextNode(` ${label}`));
+    return row;
   }
 
   private buildSlider(
