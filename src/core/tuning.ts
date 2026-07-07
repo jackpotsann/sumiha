@@ -34,14 +34,14 @@ export const tuning: Tuning = {
   inputBufferTime: 0.12,
   splatterCount: 14,
   splatterSpeed: 420,
-  splatterGravity: 1800,
+  splatterGravity: 1500, // Phase 1実機調整で確定(2026-07-08)
   strokeScratchiness: 0.35,
-  slash1Duration: 0.22,
-  slash2Duration: 0.26,
-  slash3Duration: 0.42,
+  slash1Duration: 0.22, // Phase 1確定: 斬撃1〜3すべて0.22
+  slash2Duration: 0.22,
+  slash3Duration: 0.22,
   slash3Recovery: 0.3,
   hurtStun: 0.3,
-  invulnTime: 0.8,
+  invulnTime: 2.0, // Phase 1実機調整で確定(2026-07-08)
   seVolume: 0.5,
   seBrightness: 1800,
   hitstopNormalMs: 40,
