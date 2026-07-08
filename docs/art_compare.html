@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨刃 — アート比較選定(SPEC 5.8)</title>
+<style>
+  :root { --paper: #f5f0e6; --sumi: #1c1a17; --shu: #b3341f; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: var(--paper); color: var(--sumi);
+    font-family: "Yu Mincho", "Hiragino Mincho ProN", serif;
+  }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  .criteria { font-size: 0.9rem; margin: 0 0 20px; color: #555049; }
+  .criteria b { color: var(--shu); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  section { background: #fffdf8; border: 1px solid #d8d2c4; padding: 14px; }
+  h2 { font-size: 1rem; margin: 0 0 10px; border-left: 4px solid var(--sumi); padding-left: 8px; }
+  .stage {
+    width: 100%; min-height: 320px; display: flex; align-items: center; justify-content: center;
+    background: var(--paper); border: 1px dashed #c5bda9; overflow: hidden;
+  }
+  .stage img { max-width: 100%; max-height: 70vh; display: block; }
+  .stage .empty { color: #a09880; font-size: 0.85rem; padding: 40px 12px; text-align: center; }
+  select, input[type="file"] { margin-bottom: 10px; font: inherit; max-width: 100%; }
+  #thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  #thumbs img {
+    width: 72px; height: 72px; object-fit: cover; cursor: pointer;
+    border: 2px solid transparent; background: var(--paper);
+  }
+  #thumbs img.active { border-color: var(--shu); }
+  .hint { font-size: 0.78rem; color: #8a8271; margin-top: 8px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1>墨刃 — アート比較選定</h1>
+<p class="criteria">判定基準(SPEC 5.1): <b>①</b>筆致に入り・かすれ・払いが見えるか / <b>②</b>飛沫・線に勢いがあるか / <b>③</b>余白が活きているか</p>
+
+<div class="grid">
+  <section>
+    <h2>候補(Gemini生成画像)</h2>
+    <input type="file" id="pick" accept="image/*" multiple>
+    <div id="thumbs"></div>
+    <div class="stage" id="candStage"><span class="empty">画像を選択、またはこのページにドラッグ&ドロップ<br>(assets/art/raw/ に保存した候補)</span></div>
+    <p class="hint">サムネイルをクリックで表示切替。ページは表示のみで、画像ファイルには一切変更を加えません。</p>
+  </section>
+
+  <section>
+    <h2>リファレンス(到達目標)</h2>
+    <select id="refSel"></select>
+    <div class="stage"><img id="refImg" alt="リファレンス画像"></div>
+  </section>
+</div>
+
+<script>
+  const REFS = [
+    "ref_player_idle.png", "ref_player_dash.png", "ref_main_visual.png",
+    "ref_enemy_ashigaru.png", "ref_enemy_yaribushi.png", "ref_enemy_crow.png",
+    "ref_enemy_koboku_oni.png", "ref_boss_kyohitsu.png", "ref_enemy_spawn_sequence.png",
+    "ref_slash_horizontal.png", "ref_slash_issen.png", "ref_slash_arc.png",
+    "ref_stroke_anatomy.png", "ref_parry_burst.png", "ref_attack_thrust.png",
+    "ref_stage2_valley.png", "ref_stage3_temple.png",
+  ];
+  const refSel = document.getElementById("refSel");
+  const refImg = document.getElementById("refImg");
+  for (const name of REFS) {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    refSel.appendChild(opt);
+  }
+  const showRef = () => { refImg.src = "reference/" + refSel.value; };
+  refSel.addEventListener("change", showRef);
+  showRef();
+
+  const thumbs = document.getElementById("thumbs");
+  const candStage = document.getElementById("candStage");
+  function addFiles(files) {
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) continue;
+      const url = URL.createObjectURL(file);
+      const thumb = document.createElement("img");
+      thumb.src = url;
+      thumb.title = file.name;
+      thumb.addEventListener("click", () => select(thumb, url, file.name));
+      thumbs.appendChild(thumb);
+      if (thumbs.children.length === 1) select(thumb, url, file.name);
+    }
+  }
+  function select(thumb, url, name) {
+    for (const t of thumbs.children) t.classList.remove("active");
+    thumb.classList.add("active");
+    candStage.innerHTML = "";
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = name;
+    candStage.appendChild(img);
+  }
+  document.getElementById("pick").addEventListener("change", (e) => addFiles(e.target.files));
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => { e.preventDefault(); addFiles(e.dataTransfer.files); });
+</script>
+</body>
+</html>
