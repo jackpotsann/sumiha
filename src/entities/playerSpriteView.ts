@@ -20,8 +20,21 @@ const POSE_BY_STATE: Record<PlayerState, PoseName> = {
   dead: 'hurt',
 };
 
+// 各ポーズの元画像の向き(-1=左向き, 1=右向き)。生成AIはシートごとに向きが
+// 揺れるため、ポーズ単位で補正する(向きが逆に見えたらここを直す)
+const BASE_FACING: Record<PoseName, -1 | 1> = {
+  idle: -1,
+  run: -1,
+  raise: 1,
+  jump: -1,
+  sweep: -1,
+  spin: 1,
+  hurt: 1,
+};
+
 // 見た目の大きさ(論理px)。当たり判定の矩形(80px)より大きい=笠・裾のはみ出し分
 const SPRITE_HEIGHT = 150;
+const DEAD_FADE_TIME = 1.4; // 死亡時に塵になって消えるまでの秒数
 // 足元アンカー: 画像下端には接地のにじみが含まれるため、少し上を「足」とみなす
 const FOOT_ANCHOR_Y = 0.94;
 const BREATH_FREQ = 2.4; // 待機の呼吸(rad/s)
@@ -34,6 +47,7 @@ export class PlayerSpriteView {
   private readonly sprite = new Sprite(Texture.EMPTY);
   private readonly textures = new Map<PoseName, Texture>();
   private time = 0;
+  private deadTime = 0;
   private destroyed = false;
 
   constructor() {
@@ -56,12 +70,13 @@ export class PlayerSpriteView {
     this.time += dt;
     this.view.position.set(player.x + player.width / 2, player.y + player.height);
 
-    const tex = this.textures.get(POSE_BY_STATE[fsm.state]);
+    const pose = POSE_BY_STATE[fsm.state];
+    const tex = this.textures.get(pose);
     if (tex) {
       if (this.sprite.texture !== tex) this.sprite.texture = tex;
-      // 高さ基準で等倍スケール。元画像は左向きなので facing=1(右) で反転する
+      // 高さ基準で等倍スケール。元画像の向きとゲーム内の向きが違うときだけ反転
       const scale = SPRITE_HEIGHT / tex.height;
-      this.sprite.scale.set(-fsm.facing * scale, scale);
+      this.sprite.scale.set(fsm.facing * BASE_FACING[pose] * scale, scale);
     }
 
     // 待機=呼吸、走り=前傾(補間の弾みはPhase 1.5後半でパーツ化と合わせて拡張)
@@ -70,9 +85,10 @@ export class PlayerSpriteView {
       this.sprite.scale.y *= 1 + Math.sin(this.time * BREATH_FREQ) * BREATH_AMP;
     }
 
-    // 被弾後無敵は点滅、死亡は薄く沈む(旧筆致版と同じ挙動)
+    // 被弾後無敵は点滅、死亡は塵になって薄れ消える(飛沫はplaySceneが撒く)
     if (fsm.state === 'dead') {
-      this.view.alpha = 0.35;
+      this.deadTime += dt;
+      this.view.alpha = Math.max(0, 1 - this.deadTime / DEAD_FADE_TIME);
     } else if (fsm.invulnRemaining > 0) {
       this.view.alpha = Math.sin(this.time * BLINK_FREQ) > 0 ? 1 : 0.35;
     } else {

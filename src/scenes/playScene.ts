@@ -51,6 +51,7 @@ const CROW_TRAIL_INTERVAL = 0.12; // 飛行軌跡の飛沫間隔(SPEC 5.7)
 // 死亡→自動リスタート(Phase 1簡易版)。残機制・書き損じ演出はPhase 2(SPEC 6.5)
 const RESPAWN_DELAY = 1.6; // 死亡演出を見せてから復活するまでの秒数
 const PLAYER_START_X = 200;
+const DEATH_DUST_INTERVAL = 0.04; // 塵化: 体から墨の粒が剥がれる間隔(秒)
 
 interface SlashEffect {
   view: BrushStrokeView;
@@ -78,6 +79,7 @@ export class PlayScene implements Scene {
   private swingId = 0; // 同じ振りの多段ヒット防止
   private hitstopTimer = 0; // ヒットストップ(SPEC 6.1)中はロジックを止める
   private respawnTimer = 0; // 死亡してから復活までの残り秒数
+  private dustTimer = 0; // 塵化パーティクルの放出間隔管理
   private ashigaruTimer = ASHIGARU_FIRST_SPAWN;
   private crowTimer = CROW_FIRST_SPAWN;
   private groundStroke: BrushStrokeView | null = null;
@@ -138,9 +140,23 @@ export class PlayScene implements Scene {
     );
     if (events.slashStarted !== 0) this.onSlashStarted(events.slashStarted);
 
-    // 死亡中: 演出時間を待って自動リスタート(Phase 1。残機制はPhase 2)
+    // 死亡中: 塵になって崩れながら消え、演出後に自動リスタート(Phase 1。残機制はPhase 2)
     if (this.fsm.state === 'dead') {
       this.respawnTimer -= dt;
+      // 塵化(SPEC 5.5「筆致がほどけて墨に還る」のプレイヤー版): 体から墨の粒が舞う
+      this.dustTimer -= dt;
+      if (this.dustTimer <= 0 && this.respawnTimer > RESPAWN_DELAY * 0.2) {
+        this.dustTimer = DEATH_DUST_INTERVAL;
+        this.splatter.emit({
+          x: this.playerCenterX() + (Math.random() - 0.5) * 36,
+          y: this.player.y + Math.random() * this.player.height,
+          dirX: -this.fsm.facing * 0.3,
+          dirY: -1,
+          speed: 90,
+          count: 3,
+          spread: 2.5,
+        });
+      }
       if (this.respawnTimer <= 0) this.respawn();
     }
 
@@ -381,30 +397,34 @@ export class PlayScene implements Scene {
     let width: number;
     let splatterDir: Vec2;
     let power = 1;
+    // ポーズ画像の刃筋に合わせた軌跡(Phase 1.5でスプライトの構えに再調整)
     if (stage === 1) {
+      // 縦: 振りかぶり(頭上)から前方へ振り下ろす
       points = [
-        { x: cx + f * 10, y: feetY - 95 },
-        { x: cx + f * 45, y: feetY - 50 },
-        { x: cx + f * 60, y: feetY - 8 },
-      ];
-      width = 13;
-      splatterDir = { x: f * 0.4, y: 1 }; // 振り下ろし方向
-    } else if (stage === 2) {
-      points = [
-        { x: cx - f * 5, y: feetY - 52 },
-        { x: cx + f * 50, y: feetY - 58 },
-        { x: cx + f * 100, y: feetY - 48 },
+        { x: cx + f * 10, y: feetY - 155 },
+        { x: cx + f * 80, y: feetY - 95 },
+        { x: cx + f * 105, y: feetY - 18 },
       ];
       width = 15;
-      splatterDir = { x: f, y: -0.1 };
-    } else {
+      splatterDir = { x: f * 0.5, y: 1 }; // 振り下ろし方向
+    } else if (stage === 2) {
+      // 横: 回転構えからの水平薙ぎ(胸の高さ)
       points = [
-        { x: cx - f * 15, y: feetY - 15 },
-        { x: cx + f * 55, y: feetY - 45 },
-        { x: cx + f * 135, y: feetY - 72 },
+        { x: cx - f * 25, y: feetY - 85 },
+        { x: cx + f * 70, y: feetY - 76 },
+        { x: cx + f * 145, y: feetY - 62 },
       ];
-      width = 20;
-      splatterDir = { x: f, y: -0.45 };
+      width = 17;
+      splatterDir = { x: f, y: -0.15 };
+    } else {
+      // 払い: 地擦りから前方上方へ振り抜く
+      points = [
+        { x: cx - f * 35, y: feetY - 8 },
+        { x: cx + f * 70, y: feetY - 22 },
+        { x: cx + f * 160, y: feetY - 60 },
+      ];
+      width = 22;
+      splatterDir = { x: f, y: -0.5 };
       power = 1.5; // 払いは飛沫も派手に
     }
 
@@ -415,8 +435,9 @@ export class PlayScene implements Scene {
       exit: 'harai',
       // 速い振りほどかすれる(SPEC 5.6)— 3段目は基準+0.15
       scratchiness: Math.min(1, tuning.strokeScratchiness + (stage === 3 ? 0.15 : 0.05)),
-      wobble: 0.35,
-      samples: 40,
+      // 刃筋はブレの少ない滑らかな弧にする(リアルさ: 手ブレ感はかすれ側で出す)
+      wobble: 0.22,
+      samples: 56,
     });
     const view = new BrushStrokeView(geo, { nijimi: stage === 3 });
     view.setProgress(0);
