@@ -20,7 +20,7 @@ import type { EnemyKind } from '../entities/enemies';
 import { EnemyView } from '../entities/enemyView';
 import { Player } from '../entities/player';
 import { PlayerFsm } from '../entities/playerFsm';
-import { PlayerBrushView } from '../entities/playerView';
+import { PlayerSpriteView } from '../entities/playerSpriteView';
 import { BrushStrokeView } from '../ink/brushRender';
 import { buildStroke } from '../ink/brushStroke';
 import type { Vec2 } from '../ink/brushStroke';
@@ -64,7 +64,7 @@ function clamp(v: number, min: number, max: number): number {
 export class PlayScene implements Scene {
   private readonly container = new Container();
   private readonly player: Player;
-  private readonly playerBrush = new PlayerBrushView();
+  private readonly playerSprite = new PlayerSpriteView();
   private readonly splatter = new InkSplatterSystem(SPLATTER_CAPACITY, SPLATTER_SEED);
   private readonly splatterView = new InkSplatterView();
   private readonly stains: InkStainLayer;
@@ -109,7 +109,7 @@ export class PlayScene implements Scene {
       ground,
       this.stains.sprite,
       this.enemyLayer,
-      this.playerBrush.view,
+      this.playerSprite.view,
       this.splatterView.view,
       this.hitboxOverlay,
     );
@@ -182,7 +182,7 @@ export class PlayScene implements Scene {
     if (tuning.strokeScratchiness !== this.groundScratchiness) this.rebuildGroundStroke();
 
     // 描画への反映
-    this.playerBrush.sync(dt, this.player, this.fsm);
+    this.playerSprite.sync(dt, this.player, this.fsm);
     for (const [, view] of this.enemyViews) view.sync();
     this.splatterView.draw(this.splatter.particles);
     this.drawHitboxes();
@@ -195,7 +195,7 @@ export class PlayScene implements Scene {
     for (const [, view] of this.enemyViews) view.destroy();
     this.enemyViews.clear();
     this.groundStroke?.destroy();
-    this.playerBrush.destroy();
+    this.playerSprite.destroy();
     this.splatterView.destroy();
     this.stains.destroy();
     this.container.destroy({ children: true });
