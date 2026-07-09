@@ -9,8 +9,13 @@ export type EnemyState = 'spawning' | 'active' | 'dying' | 'gone';
 export const SPAWN_DURATION = 0.6; // SPEC 5.5: 雫→墨だまり→シルエット
 export const DEATH_DURATION = 0.45; // ほどけて四散する時間(描画側もこの時間で崩す)
 
-// 墨足軽(SPEC 6.4: 直進、接触ダメージ。3体前後で群れる)
-const ASHIGARU = { hp: 2, speed: 60, w: 44, h: 58 };
+// 墨足軽(SPEC 6.4: 直進+接近で短刀を振る。接触ダメージ。3体前後で群れる)
+// 判定はスプライトの見た目(高さ95px)に合わせる
+const ASHIGARU = { hp: 2, speed: 60, w: 52, h: 80 };
+// 攻撃サイクル: 接近→振りかぶり(予備動作)→斬りかかり(踏み込み)→隙。
+// ダメージは従来どおり接触判定(踏み込みで当たりに行く)
+const ASHIGARU_ATTACK = { range: 62, raise: 0.28, slash: 0.22, lunge: 150, cooldown: 0.9 };
+export type AshigaruAction = 'walk' | 'raise' | 'slash' | 'cooldown';
 // 飛墨(SPEC 6.4: 波状飛行、急降下攻撃)
 const CROW = {
   hp: 1,
@@ -50,6 +55,8 @@ export class Enemy {
   readonly w: number;
   readonly h: number;
   private crowMode: CrowMode = 'fly';
+  private action: AshigaruAction = 'walk';
+  private actionTime = 0;
 
   constructor(kind: EnemyKind, x: number, groundY: number) {
     this.kind = kind;
@@ -91,6 +98,11 @@ export class Enemy {
     return this.crowMode;
   }
 
+  /** 墨足軽の行動(描画がポーズを切り替えるために公開) */
+  get ashigaruAction(): AshigaruAction {
+    return this.action;
+  }
+
   /** 本体の当たり判定(接触ダメージ・被斬撃の両方に使う)。活動中のみ */
   hitbox(): Rect | null {
     if (this.state !== 'active') return null;
@@ -114,11 +126,30 @@ export class Enemy {
   }
 
   private updateAshigaru(dt: number, ctx: EnemyCtx): void {
-    // 直進: プレイヤーへ向かって歩く
-    const dir = ctx.playerX >= this.x ? 1 : -1;
-    this.facing = dir;
-    this.x += dir * ASHIGARU.speed * dt;
+    this.actionTime += dt;
+    const dx = ctx.playerX - this.x;
+    if (this.action === 'walk') {
+      // 直進: プレイヤーへ向かって歩き、間合いに入ったら振りかぶる
+      const dir = dx >= 0 ? 1 : -1;
+      this.facing = dir;
+      this.x += dir * ASHIGARU.speed * dt;
+      if (Math.abs(dx) < ASHIGARU_ATTACK.range) this.setAction('raise');
+    } else if (this.action === 'raise') {
+      // 振りかぶり(予備動作): 立ち止まる=プレイヤーが回避を読める時間
+      if (this.actionTime >= ASHIGARU_ATTACK.raise) this.setAction('slash');
+    } else if (this.action === 'slash') {
+      // 斬りかかり: 前へ踏み込む(接触判定で当たりに行く)
+      this.x += this.facing * ASHIGARU_ATTACK.lunge * dt;
+      if (this.actionTime >= ASHIGARU_ATTACK.slash) this.setAction('cooldown');
+    } else if (this.actionTime >= ASHIGARU_ATTACK.cooldown) {
+      this.setAction('walk');
+    }
     this.y = ctx.groundY;
+  }
+
+  private setAction(a: AshigaruAction): void {
+    this.action = a;
+    this.actionTime = 0;
   }
 
   private updateCrow(dt: number, ctx: EnemyCtx): void {

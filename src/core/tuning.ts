@@ -33,7 +33,7 @@ export const tuning: Tuning = {
   jumpCutMultiplier: 0.45,
   coyoteTime: 0.1,
   inputBufferTime: 0.12,
-  splatterCount: 14,
+  splatterCount: 18, // Phase 1.5実機調整(2026-07-09): 粒を小さくした分、量を増やす
   splatterSpeed: 420,
   splatterGravity: 1500, // Phase 1実機調整で確定(2026-07-08)
   strokeScratchiness: 0.35,

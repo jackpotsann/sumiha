@@ -87,15 +87,15 @@ export class InkSplatterSystem {
       let speedScale: number;
       if (roll < SIZE_LARGE) {
         size = 'large';
-        radius = 5 + this.rng() * 4;
+        radius = 3.5 + this.rng() * 2.5; // 実機調整(2026-07-09): 粒は小さめに
         speedScale = 0.7 + this.rng() * 0.3; // 大粒は重く、ゆっくり飛ぶ
       } else if (roll < SIZE_MID) {
         size = 'mid';
-        radius = 2.5 + this.rng() * 2;
+        radius = 1.8 + this.rng() * 1.4;
         speedScale = 0.85 + this.rng() * 0.45;
       } else {
         size = 'small';
-        radius = 1 + this.rng() * 1.2;
+        radius = 0.8 + this.rng() * 1;
         speedScale = 0.9 + this.rng() * 0.7; // 小粒は軽く、遠くまで散る
       }
 

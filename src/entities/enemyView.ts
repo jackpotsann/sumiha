@@ -89,8 +89,12 @@ export class EnemyView {
   private pickPose(): string {
     const e = this.enemy;
     if (e.kind === 'ashigaru') {
-      // raise / slash は攻撃AI追加時(Phase 2)に使う予定
-      return e.state === 'spawning' ? 'ashigaru-idle' : 'ashigaru-walk';
+      if (e.state === 'spawning') return 'ashigaru-idle';
+      const a = e.ashigaruAction;
+      if (a === 'raise') return 'ashigaru-raise';
+      if (a === 'slash') return 'ashigaru-slash';
+      if (a === 'cooldown') return 'ashigaru-idle'; // 斬った後の隙
+      return 'ashigaru-walk';
     }
     if (e.flightMode === 'dive') return 'crow-dive';
     // 羽ばたき: 2ポーズをコマ送りで交互に

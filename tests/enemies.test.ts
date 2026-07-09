@@ -98,3 +98,17 @@ describe('飛墨(SPEC 6.4: 波状飛行・急降下)', () => {
     expect(e.state).toBe('dying');
   });
 });
+
+describe('墨足軽の攻撃サイクル(SPEC 6.4 v1.3.3)', () => {
+  it('間合いに入ると振りかぶり→斬りかかり→隙と遷移する', () => {
+    const e = new Enemy('ashigaru', 230, GROUND_Y); // playerX=200との距離30 < 間合い62
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    expect(e.state).toBe('active');
+    e.update(FIXED_DT, ctx());
+    expect(e.ashigaruAction).toBe('raise');
+    advance(e, 0.3); // 振りかぶり0.28sが明ける
+    expect(e.ashigaruAction).toBe('slash');
+    advance(e, 0.25); // 斬りかかり0.22sが明ける
+    expect(e.ashigaruAction).toBe('cooldown');
+  });
+});
