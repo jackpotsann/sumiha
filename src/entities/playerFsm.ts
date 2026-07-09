@@ -13,6 +13,8 @@ export type PlayerState =
   | 'slash2'
   | 'slash3'
   | 'dodge'
+  | 'charge'
+  | 'issen'
   | 'hurt'
   | 'dead';
 
@@ -20,6 +22,7 @@ export type Facing = -1 | 1;
 
 export interface FsmInput {
   slashPressed: boolean;
+  slashHeld: boolean;
   dodgePressed: boolean;
   moveX: -1 | 0 | 1;
   onGround: boolean;
@@ -30,7 +33,13 @@ export interface FsmEvents {
   slashStarted: 0 | 1 | 2 | 3;
   /** このフレームで回避が始まった(墨煙エフェクト用) */
   dodgeStarted: boolean;
+  /** このフレームで一閃が発動した(巨大軌跡・画面振動・SE用) */
+  issenStarted: boolean;
 }
+
+// 一閃(SPEC 6.2: 貫通・多段ヒット / 5.6: 画面横断)。前方に長い帯状の判定
+const ISSEN_HITBOX: Rect = { x: 0, y: -100, w: 920, h: 95 };
+const ISSEN_ACTIVE_FROM_SEC = 0.05; // 発動直後のわずかな溜めの後に判定が出る
 
 // 遷移表(SPEC 6.3): 回避→斬撃は「終わり際0.1sから」
 const DODGE_ATTACK_WINDOW = 0.1;
@@ -78,21 +87,29 @@ export class PlayerFsm {
     return this.invulnTimer > 0 && this.invulnIsDodge;
   }
 
+  /** 溜めの経過秒(溜めゲージ表示用。溜め中以外は0) */
+  get chargeElapsed(): number {
+    return this.state === 'charge' ? this.stateTime : 0;
+  }
+
   private isSlashing(): boolean {
     return this.state === 'slash1' || this.state === 'slash2' || this.state === 'slash3';
   }
 
-  /** 地上斬撃・回避・被弾・死亡中は移動をロックする(SPEC 6.3)。空中斬撃は空中制御を残す */
+  /** 地上斬撃・回避・一閃・被弾・死亡中は移動をロックする(SPEC 6.3)。溜め中は移動可(速度50%は描画層) */
   blocksMovement(): boolean {
     if (this.isSlashing()) return !this.airSlash;
-    return this.state === 'dodge' || this.state === 'hurt' || this.state === 'dead';
+    return (
+      this.state === 'dodge' ||
+      this.state === 'issen' ||
+      this.state === 'hurt' ||
+      this.state === 'dead'
+    );
   }
 
-  /** 遷移表: 斬撃1〜3・回避・被弾・死亡からジャンプへは遷移できない */
+  /** 遷移表: 斬撃1〜3・回避・溜め・一閃・被弾・死亡からジャンプへは遷移できない */
   blocksJump(): boolean {
-    return (
-      this.isSlashing() || this.state === 'dodge' || this.state === 'hurt' || this.state === 'dead'
-    );
+    return this.state !== 'idle' && this.state !== 'run' && this.state !== 'air';
   }
 
   /**
@@ -100,7 +117,7 @@ export class PlayerFsm {
    * 物理(Player)の更新前に呼び、blocksMovement/blocksJump で入力を絞る。
    */
   update(dt: number, input: FsmInput, t: Tuning): FsmEvents {
-    const events: FsmEvents = { slashStarted: 0, dodgeStarted: false };
+    const events: FsmEvents = { slashStarted: 0, dodgeStarted: false, issenStarted: false };
     this.stateTime += dt;
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     if (input.onGround) this.airSlashUsed = false;
@@ -137,6 +154,10 @@ export class PlayerFsm {
         if (this.stateTime >= dur) {
           if (this.slashBuffered) {
             this.startSlash(this.state === 'slash1' ? 2 : 3, events);
+          } else if (input.slashHeld && input.onGround && !this.airSlash) {
+            // 押しっぱなしなら溜め(一閃)へ移行(SPEC 6.2: J長押し)
+            this.state = 'charge';
+            this.stateTime = 0;
           } else {
             this.toNeutral(input);
           }
@@ -146,6 +167,32 @@ export class PlayerFsm {
       case 'slash3': {
         // 払いは振り切る(遷移表: 全て❌)。振り+後隙が明けるまで何も受け付けない
         if (this.stateTime >= t.slash3Duration + t.slash3Recovery) this.toNeutral(input);
+        break;
+      }
+      case 'charge': {
+        // 遷移表: 溜め→回避✅(溜め破棄)、ジャンプ❌、離すと発動
+        if (input.dodgePressed && input.onGround) {
+          this.startDodge(t, events);
+          break;
+        }
+        if (!input.onGround) {
+          this.toNeutral(input); // 足場を離れたら破棄
+          break;
+        }
+        if (!input.slashHeld) {
+          if (this.stateTime >= t.issenChargeTime) {
+            this.state = 'issen';
+            this.stateTime = 0;
+            events.issenStarted = true;
+          } else {
+            this.toNeutral(input); // 溜め不足は破棄
+          }
+        }
+        break;
+      }
+      case 'issen': {
+        // 一閃は振り切る(遷移表: 全て❌)
+        if (this.stateTime >= t.issenDuration) this.toNeutral(input);
         break;
       }
       case 'dodge': {
@@ -213,6 +260,14 @@ export class PlayerFsm {
    * px,py はプレイヤー矩形の左上、w,h はその大きさ。
    */
   attackHitbox(px: number, py: number, w: number, h: number, t: Tuning): Rect | null {
+    // 一閃: 発動直後から振り終わりまで、前方に長い帯の判定(貫通)
+    if (this.state === 'issen') {
+      if (this.stateTime < ISSEN_ACTIVE_FROM_SEC) return null;
+      const c = px + w / 2;
+      const fy = py + h;
+      const x = this.facing === 1 ? c + ISSEN_HITBOX.x : c - ISSEN_HITBOX.x - ISSEN_HITBOX.w;
+      return { x, y: fy + ISSEN_HITBOX.y, w: ISSEN_HITBOX.w, h: ISSEN_HITBOX.h };
+    }
     if (!this.isSlashing()) return null;
     const dur =
       this.state === 'slash1'

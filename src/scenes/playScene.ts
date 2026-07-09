@@ -26,6 +26,7 @@ import { buildStroke } from '../ink/brushStroke';
 import { InkSplatterSystem } from '../ink/inkSplatter';
 import { InkSplatterView } from '../ink/inkSplatterView';
 import { InkStainLayer } from '../ink/inkStain';
+import { ChargeGauge } from '../ui/chargeGauge';
 
 const SPLATTER_CAPACITY = 2000; // SPEC 9: 同時パーティクル上限
 const SPLATTER_SEED = 0x5a17;
@@ -54,6 +55,10 @@ const DEATH_SPLATTER_SCALE: Record<EnemyKind, number> = { ashigaru: 1.2, crow: 0
 const RESPAWN_DELAY = 1.6; // 死亡演出を見せてから復活するまでの秒数
 const PLAYER_START_X = 200;
 const DEATH_DUST_INTERVAL = 0.04; // 塵化: 体から墨の粒が剥がれる間隔(秒)
+
+// 一閃(SPEC 5.6/6.2): 画面振動と多段ヒットの刻み
+const SHAKE_TIME = 0.35;
+const ISSEN_TICK_INTERVAL = 0.12; // この間隔で同じ敵に再ヒットできる(多段)
 
 interface SlashEffect {
   sprite: Sprite;
@@ -157,6 +162,10 @@ export class PlayScene implements Scene {
   private hitstopTimer = 0; // ヒットストップ(SPEC 6.1)中はロジックを止める
   private respawnTimer = 0; // 死亡してから復活までの残り秒数
   private dustTimer = 0; // 塵化パーティクルの放出間隔管理
+  private readonly chargeGauge = new ChargeGauge();
+  private shakeTimer = 0; // 一閃の画面振動の残り秒数
+  private issenTick = 0; // 一閃の多段ヒット刻み
+  private uiTime = 0; // UIの明滅用経過秒
   private ashigaruTimer = ASHIGARU_FIRST_SPAWN;
   private crowTimer = CROW_FIRST_SPAWN;
   private groundStroke: BrushStrokeView | null = null;
@@ -191,6 +200,7 @@ export class PlayScene implements Scene {
       this.playerSprite.view,
       this.splatterView.view,
       this.hitboxOverlay,
+      this.chargeGauge.view,
     );
     this.rebuildGroundStroke();
     this.stage.addChild(this.container);
@@ -223,6 +233,7 @@ export class PlayScene implements Scene {
       dt,
       {
         slashPressed: raw.slashPressed,
+        slashHeld: raw.slashHeld,
         dodgePressed: raw.dodgePressed,
         moveX: raw.moveX,
         onGround: this.player.onGround,
@@ -230,6 +241,7 @@ export class PlayScene implements Scene {
       tuning,
     );
     if (events.slashStarted !== 0) this.onSlashStarted(events.slashStarted);
+    if (events.issenStarted) this.onIssenStarted();
     if (events.dodgeStarted) {
       // 回避開始の墨煙(後方へ弾ける、SPEC 6.2)
       this.splatter.emit({
@@ -268,11 +280,15 @@ export class PlayScene implements Scene {
       jumpPressed: this.fsm.blocksJump() ? false : raw.jumpPressed,
       jumpHeld: raw.jumpHeld, // 可変ジャンプのカット誤発火を防ぐため保持は素通し
       slashPressed: raw.slashPressed,
+      slashHeld: raw.slashHeld,
       dodgePressed: false, // 回避はFSM側で処理済み(物理層は使わない)
     };
 
     const fallSpeed = this.player.vy; // 着地判定用に更新前の落下速度を控える
-    this.player.update(dt, filtered, tuning, GROUND_Y, LOGICAL_WIDTH);
+    // 溜め中は移動速度50%(SPEC 6.3)
+    const moveTuning =
+      this.fsm.state === 'charge' ? { ...tuning, moveSpeed: tuning.moveSpeed * 0.5 } : tuning;
+    this.player.update(dt, filtered, moveTuning, GROUND_Y, LOGICAL_WIDTH);
 
     // 着地の瞬間: 落下の勢いに応じて足元から飛沫(SPEC 5.4)
     if (this.player.onGround && !this.wasOnGround && fallSpeed > LANDING_MIN_SPEED) {
@@ -307,6 +323,23 @@ export class PlayScene implements Scene {
       });
     }
 
+    // 一閃: 多段ヒット(一定間隔で同じ敵に再ヒット可能にする、SPEC 6.2)
+    if (this.fsm.state === 'issen') {
+      this.issenTick -= dt;
+      if (this.issenTick <= 0) {
+        this.issenTick = ISSEN_TICK_INTERVAL;
+        this.swingId++;
+      }
+    }
+    // 画面振動(SPEC 5.6: 一閃)。減衰しながらランダムに揺らす
+    if (this.shakeTimer > 0) {
+      this.shakeTimer -= dt;
+      const k = Math.max(0, this.shakeTimer / SHAKE_TIME) * 8;
+      this.container.position.set((Math.random() - 0.5) * 2 * k, (Math.random() - 0.5) * 2 * k);
+    } else {
+      this.container.position.set(0, 0);
+    }
+
     this.updateEnemies(dt);
     this.updateCombat();
     // 死亡中は増援を止める(復活直後に敵が密集するのを防ぐ)
@@ -320,6 +353,11 @@ export class PlayScene implements Scene {
     if (tuning.strokeScratchiness !== this.groundScratchiness) this.rebuildGroundStroke();
 
     // 描画への反映
+    this.uiTime += dt;
+    this.chargeGauge.update(
+      this.fsm.state === 'charge' ? this.fsm.chargeElapsed / tuning.issenChargeTime : 0,
+      this.uiTime,
+    );
     this.playerSprite.sync(dt, this.player, this.fsm);
     for (const [, view] of this.enemyViews) view.sync();
     this.splatterView.draw(this.splatter.particles);
@@ -334,6 +372,7 @@ export class PlayScene implements Scene {
     this.enemyViews.clear();
     this.groundStroke?.destroy();
     this.playerSprite.destroy();
+    this.chargeGauge.destroy();
     this.splatterView.destroy();
     this.stains.destroy();
     this.container.destroy({ children: true });
@@ -389,14 +428,15 @@ export class PlayScene implements Scene {
       tuning,
     );
     if (attackBox) {
-      const damage = this.fsm.state === 'slash3' || this.fsm.isAirSlash ? 2 : 1; // 払いと空中袈裟斬りは重い
+      const isIssen = this.fsm.state === 'issen';
+      const damage = this.fsm.state === 'slash3' || isIssen || this.fsm.isAirSlash ? 2 : 1; // 払い・一閃・空中袈裟斬りは重い
       for (const e of this.enemies) {
         if (e.hitBySwing === this.swingId) continue;
         const hb = e.hitbox();
         if (!hb || !aabbOverlap(attackBox, hb)) continue;
         e.hitBySwing = this.swingId;
         const died = e.applyHit(damage);
-        this.hitstopTimer = tuning.hitstopNormalMs / 1000;
+        this.hitstopTimer = (isIssen ? tuning.hitstopIssenMs : tuning.hitstopNormalMs) / 1000;
 
         // 手応えの飛沫(撃破時は四散、SPEC 5.5)
         const dir = e.x >= this.playerCenterX() ? 1 : -1;
@@ -505,6 +545,39 @@ export class PlayScene implements Scene {
     this.enemies.push(enemy);
     this.enemyViews.set(enemy, view);
     this.enemyLayer.addChild(view.view);
+  }
+
+  /** 一閃発動: 画面横断の巨大横一文字+画面振動+大量飛沫+重いSE(SPEC 5.6) */
+  private onIssenStarted(): void {
+    this.swingId++;
+    this.issenTick = ISSEN_TICK_INTERVAL;
+    this.shakeTimer = SHAKE_TIME;
+    const f = this.fsm.facing;
+    const cx = this.playerCenterX();
+    const feetY = this.player.y + this.player.height;
+
+    const tex = this.trailTextures?.get('trail-h2');
+    if (tex) {
+      const sprite = new Sprite(tex);
+      sprite.anchor.set(0.5);
+      const s = 1000 / tex.width; // 画面を横断する特大スケール
+      sprite.position.set(cx + f * 470, feetY - 95);
+      sprite.scale.set(-f * s, s);
+      sprite.alpha = 0;
+      this.container.addChild(sprite);
+      this.slashEffects.push({ sprite, age: 0, sx: -f * s, sy: s });
+    }
+    this.splatter.emit({
+      x: cx + f * 90,
+      y: feetY - 95,
+      dirX: f,
+      dirY: -0.2,
+      speed: tuning.splatterSpeed * 1.8,
+      count: Math.round(tuning.splatterCount * 2.5),
+      spread: 0.9,
+    });
+    // 最重量のSE(エフェクト序列: 通常 < パリィ < 一閃、SPEC 5.6)
+    playSlashSe(3, { ...tuning, seVolume: Math.min(1, tuning.seVolume * 1.5), seWeight: 1 });
   }
 
   /** 斬撃開始: Gemini製の軌跡スプライト+方向に沿った飛沫+SE(SPEC 5.6/5.8/8) */

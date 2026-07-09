@@ -8,7 +8,8 @@ export interface InputSnapshot {
   moveX: -1 | 0 | 1;
   jumpPressed: boolean; // このロジックフレームで押された(エッジ)
   jumpHeld: boolean; // 押しっぱなし
-  slashPressed: boolean; // 斬撃(SPEC 6.2: J / ボタン②)。長押し溜めはPhase 2
+  slashPressed: boolean; // 斬撃(SPEC 6.2: J / ボタン②)
+  slashHeld: boolean; // 押しっぱなし(溜め斬り=一閃の判定用)
   dodgePressed: boolean; // 回避(SPEC 6.2: Shift / ボタン③フリック)
 }
 
@@ -55,6 +56,7 @@ export class KeyboardState implements InputSource {
       jumpPressed: this.jumpPressedEdge,
       jumpHeld: KEYS_JUMP.some((c) => this.down.has(c)),
       slashPressed: this.slashPressedEdge,
+      slashHeld: KEYS_SLASH.some((c) => this.down.has(c)),
       dodgePressed: this.dodgePressedEdge,
     };
   }

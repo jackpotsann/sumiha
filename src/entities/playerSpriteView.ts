@@ -36,6 +36,8 @@ const POSE_BY_STATE: Record<PlayerState, PoseName> = {
   slash2: 'spin', // 横: 回転構え
   slash3: 'finish', // 払い: 水平に振り抜いた決め(sweepは「地面を切っている」ように見えるため差し替え)
   dodge: 'run', // 回避: 走りポーズを深い前傾で使う(専用ポーズは必要なら後日生成)
+  charge: 'raise', // 溜め: 振りかぶりで構え続ける
+  issen: 'finish', // 一閃: 水平の振り抜き
   hurt: 'hurt',
   dead: 'hurt',
 };

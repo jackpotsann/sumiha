@@ -20,6 +20,7 @@ function input(over: Partial<InputSnapshot> = {}): InputSnapshot {
     jumpPressed: false,
     jumpHeld: false,
     slashPressed: false,
+    slashHeld: false,
     dodgePressed: false,
     ...over,
   };

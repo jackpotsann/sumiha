@@ -13,7 +13,14 @@ function makeTuning(): Tuning {
 }
 
 function input(over: Partial<FsmInput> = {}): FsmInput {
-  return { slashPressed: false, dodgePressed: false, moveX: 0, onGround: true, ...over };
+  return {
+    slashPressed: false,
+    slashHeld: false,
+    dodgePressed: false,
+    moveX: 0,
+    onGround: true,
+    ...over,
+  };
 }
 
 /** 指定秒数ぶん更新して時間を進める */
@@ -274,6 +281,66 @@ describe('遷移表: 回避(SPEC 6.2/6.3、Phase 2)', () => {
     hurt.applyHit(t);
     expect(hurt.invulnRemaining).toBeGreaterThan(0);
     expect(hurt.isDodgeInvuln).toBe(false);
+  });
+});
+
+describe('遷移表: 溜め・一閃(SPEC 6.2/6.3、Phase 2)', () => {
+  /** J押しっぱなしで斬撃1→溜めに入れる */
+  function toCharge(fsm: PlayerFsm, t: Tuning): void {
+    fsm.update(FIXED_DT, input({ slashPressed: true, slashHeld: true }), t);
+    advance(fsm, t, t.slash1Duration + FIXED_DT, { slashHeld: true });
+    expect(fsm.state).toBe('charge');
+  }
+
+  it('斬撃1の後もJを押しっぱなしだと溜めに入る', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    toCharge(fsm, t);
+  });
+
+  it('溜め不足で離すと破棄されて待機に戻る', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    toCharge(fsm, t);
+    const ev = fsm.update(FIXED_DT, input({ slashHeld: false }), t);
+    expect(ev.issenStarted).toBe(false);
+    expect(fsm.state).toBe('idle');
+  });
+
+  it('溜め切って離すと一閃が発動し、振り切って待機に戻る', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    toCharge(fsm, t);
+    advance(fsm, t, t.issenChargeTime + FIXED_DT, { slashHeld: true });
+    const ev = fsm.update(FIXED_DT, input({ slashHeld: false }), t);
+    expect(ev.issenStarted).toBe(true);
+    expect(fsm.state).toBe('issen');
+    // 一閃は振り切る(遷移表: 全て❌)
+    fsm.update(FIXED_DT, input({ slashPressed: true, dodgePressed: true }), t);
+    expect(fsm.state).toBe('issen');
+    advance(fsm, t, t.issenDuration + FIXED_DT);
+    expect(fsm.state).toBe('idle');
+  });
+
+  it('溜め中の回避は✅(溜め破棄して回避)、ジャンプは❌', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    toCharge(fsm, t);
+    expect(fsm.blocksJump()).toBe(true);
+    fsm.update(FIXED_DT, input({ slashHeld: true, dodgePressed: true }), t);
+    expect(fsm.state).toBe('dodge');
+  });
+
+  it('一閃は前方に長い貫通判定を持つ', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    toCharge(fsm, t);
+    advance(fsm, t, t.issenChargeTime + FIXED_DT, { slashHeld: true });
+    fsm.update(FIXED_DT, input({ slashHeld: false }), t);
+    advance(fsm, t, 0.1);
+    const box = fsm.attackHitbox(100, 540, 40, 80, t);
+    expect(box).not.toBeNull();
+    expect(box!.w).toBeGreaterThan(500); // 画面横断級のリーチ
   });
 });
 
