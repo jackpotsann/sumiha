@@ -39,6 +39,9 @@ const SLASH_HITBOXES: Record<'slash1' | 'slash2' | 'slash3', Rect> = {
   slash2: { x: 5, y: -55, w: 95, h: 55 }, // 横: 前方へ広く
   slash3: { x: 0, y: -70, w: 135, h: 90 }, // 払い: 最大リーチ
 };
+// 空中袈裟斬り(SPEC 6.2 v1.3.1): 空中専用の強い一撃。前下方に大きく出る
+const AIR_SLASH_HITBOX: Rect = { x: 0, y: -100, w: 95, h: 115 };
+
 // 振り始めの「溜め」の間は判定を出さない(振りの前半30%以降が有効)
 const HIT_ACTIVE_FROM = 0.3;
 
@@ -171,7 +174,10 @@ export class PlayerFsm {
           : t.slash3Duration;
     if (this.stateTime < dur * HIT_ACTIVE_FROM || this.stateTime > dur) return null;
 
-    const local = SLASH_HITBOXES[this.state as 'slash1' | 'slash2' | 'slash3'];
+    const local =
+      this.airSlash && this.state === 'slash1'
+        ? AIR_SLASH_HITBOX
+        : SLASH_HITBOXES[this.state as 'slash1' | 'slash2' | 'slash3'];
     const cx = px + w / 2;
     const feetY = py + h;
     // facing=1 なら右へ、-1 なら左へ反転(localのxは前方距離)

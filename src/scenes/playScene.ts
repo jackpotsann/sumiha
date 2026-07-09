@@ -79,6 +79,20 @@ interface TrailStageConf {
   power: number;
   variants: TrailVariant[];
 }
+// 空中袈裟斬り用: 体の前に大きな弧、飛沫は斬り下ろし方向(前下)へ
+const AIR_TRAIL_CONF: TrailStageConf = {
+  width: 300,
+  dx: 45,
+  dy: -55,
+  splatX: 0.8,
+  splatY: 0.7,
+  power: 1.4,
+  variants: [
+    { file: 'trail-arc', rot: 0, flipY: false },
+    { file: 'trail-arc2', rot: 0, flipY: false },
+  ],
+};
+
 const TRAIL_CONF: Record<1 | 2 | 3, TrailStageConf> = {
   1: {
     width: 190,
@@ -340,7 +354,7 @@ export class PlayScene implements Scene {
       tuning,
     );
     if (attackBox) {
-      const damage = this.fsm.state === 'slash3' ? 2 : 1; // 払いは重い
+      const damage = this.fsm.state === 'slash3' || this.fsm.isAirSlash ? 2 : 1; // 払いと空中袈裟斬りは重い
       for (const e of this.enemies) {
         if (e.hitBySwing === this.swingId) continue;
         const hb = e.hitbox();
@@ -464,7 +478,9 @@ export class PlayScene implements Scene {
     const f = this.fsm.facing;
     const cx = this.playerCenterX();
     const feetY = this.player.y + this.player.height;
-    const conf = TRAIL_CONF[stage];
+    // 空中袈裟斬り(SPEC 6.2 v1.3.1)は専用の大きな弧+重いSE
+    const isAir = stage === 1 && this.fsm.isAirSlash;
+    const conf = isAir ? AIR_TRAIL_CONF : TRAIL_CONF[stage];
 
     // バリエーションからランダムに1枚(新旧のプール)
     const variant = conf.variants[Math.floor(Math.random() * conf.variants.length)];
@@ -492,7 +508,7 @@ export class PlayScene implements Scene {
       count: Math.round(tuning.splatterCount * conf.power),
       spread: 1.1,
     });
-    playSlashSe(stage, tuning);
+    playSlashSe(isAir ? 3 : stage, tuning);
   }
 
   /** 軌跡のアニメ: すっと現れ(僅かに拡大)→保持→薄れて消える */

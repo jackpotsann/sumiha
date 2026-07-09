@@ -197,6 +197,26 @@ describe('遷移表: 被弾(のけぞり0.3s→無敵0.8s)・死亡', () => {
   });
 });
 
+describe('空中袈裟斬り(SPEC 6.2 v1.3.1): 空中専用の強い一撃', () => {
+  it('空中斬撃は地上1段より大きい専用の当たり判定を持つ', () => {
+    const t = makeTuning();
+    const ground = new PlayerFsm();
+    ground.update(FIXED_DT, input({ slashPressed: true }), t);
+    advance(ground, t, t.slash1Duration * 0.4);
+    const gBox = ground.attackHitbox(100, 540, 40, 80, t);
+    expect(gBox).not.toBeNull();
+
+    const air = new PlayerFsm();
+    air.update(FIXED_DT, input({ onGround: false }), t);
+    air.update(FIXED_DT, input({ onGround: false, slashPressed: true }), t);
+    expect(air.isAirSlash).toBe(true);
+    advance(air, t, t.slash1Duration * 0.35, { onGround: false });
+    const aBox = air.attackHitbox(100, 540, 40, 80, t);
+    expect(aBox).not.toBeNull();
+    expect(aBox!.w * aBox!.h).toBeGreaterThan(gBox!.w * gBox!.h);
+  });
+});
+
 describe('reset(死亡→自動リスタート、Phase 1。残機制はPhase 2)', () => {
   /** 無敵なし設定で連続被弾させて死亡状態まで持っていく */
   function kill(fsm: PlayerFsm, t: Tuning): void {
