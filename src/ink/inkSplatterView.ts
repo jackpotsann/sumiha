@@ -1,31 +1,96 @@
-// 飛沫の描画(Pixi層)。InkSplatterSystem のパーティクルを毎フレーム描き直す。
-// 大粒は速度方向に尾を引く(モーションストレッチ、SPEC 5.4)。
-import { Graphics } from 'pixi.js';
+// 飛沫の描画(Pixi層)。InkSplatterSystem のパーティクルを毎フレーム反映する。
+// 中粒・大粒はGemini製の墨滴テクスチャ(SPEC 5.8)、小粒は丸のまま(点にテクスチャは
+// 効果がなく、Graphicsの方が軽い)。テクスチャ読み込み前は全粒を従来の丸+尾で描く。
+import { Assets, Container, Graphics, Sprite } from 'pixi.js';
+import type { Texture } from 'pixi.js';
 import { COLOR_SUMI_DARK } from '../core/constants';
 import type { SplatterParticle } from './inkSplatter';
 
-const STRETCH_TIME = 0.035; // 尾の長さ = 速度 × この秒数
+const STRETCH_TIME = 0.035; // 尾の長さ = 速度 × この秒数(フォールバック描画用)
+const DROP_COUNT = 12; // public/art/fx/drop-0..11.png
+const TEXTURE_SIZE_RATIO = 2.4; // 粒の半径→スプライト高さの倍率(絵の余白ぶん大きめ)
+const LARGE_STRETCH = 1.35; // 大粒は速度方向に伸ばす(モーションストレッチ、SPEC 5.4)
 
 export class InkSplatterView {
-  readonly view = new Graphics();
+  readonly view = new Container();
+  private readonly dots = new Graphics();
+  private sprites: (Sprite | null)[] = [];
+  private textures: Texture[] | null = null;
+  private destroyed = false;
+
+  constructor() {
+    this.view.addChild(this.dots);
+    void this.load();
+  }
+
+  private async load(): Promise<void> {
+    const base = import.meta.env.BASE_URL;
+    const textures = await Promise.all(
+      Array.from({ length: DROP_COUNT }, (_, i) =>
+        Assets.load<Texture>(`${base}art/fx/drop-${i}.png`),
+      ),
+    );
+    if (!this.destroyed) this.textures = textures;
+  }
 
   draw(particles: readonly SplatterParticle[]): void {
-    const g = this.view;
+    if (this.sprites.length !== particles.length) {
+      this.sprites = particles.map(() => null);
+    }
+    const g = this.dots;
     g.clear();
-    for (const p of particles) {
-      if (!p.active) continue;
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const spr = this.sprites[i];
+      if (!p.active) {
+        if (spr) spr.visible = false;
+        continue;
+      }
+
+      if (!this.textures || p.size === 'small') {
+        if (spr) spr.visible = false;
+        if (p.size === 'large') {
+          // フォールバック: 尾を引く太線(テクスチャ読み込み前の大粒)
+          g.moveTo(p.x - p.vx * STRETCH_TIME, p.y - p.vy * STRETCH_TIME)
+            .lineTo(p.x, p.y)
+            .stroke({ width: p.radius * 2, color: COLOR_SUMI_DARK, alpha: 0.9, cap: 'round' });
+        } else {
+          g.circle(p.x, p.y, p.radius).fill({ color: COLOR_SUMI_DARK, alpha: 0.9 });
+        }
+        continue;
+      }
+
+      const sprite = spr ?? this.createSprite(i);
+      // 粒ごとに形を固定する(半径は放出時に決まる乱数なので疑似乱数の種に使える)
+      const tex = this.textures[Math.floor(p.radius * 37) % this.textures.length];
+      if (sprite.texture !== tex) sprite.texture = tex;
+      sprite.visible = true;
+      sprite.position.set(p.x, p.y);
+      const scale = (p.radius * TEXTURE_SIZE_RATIO * 2) / tex.height;
       if (p.size === 'large') {
-        // 尾: 1フレーム弱前の位置から現在位置へ、丸キャップの太線で描く
-        g.moveTo(p.x - p.vx * STRETCH_TIME, p.y - p.vy * STRETCH_TIME)
-          .lineTo(p.x, p.y)
-          .stroke({ width: p.radius * 2, color: COLOR_SUMI_DARK, alpha: 0.9, cap: 'round' });
+        // 大粒は飛ぶ向きに回転+伸び(尾を引く勢い)
+        sprite.rotation = Math.atan2(p.vy, p.vx);
+        sprite.scale.set(scale * LARGE_STRETCH, scale);
       } else {
-        g.circle(p.x, p.y, p.radius).fill({ color: COLOR_SUMI_DARK, alpha: 0.9 });
+        sprite.rotation = 0;
+        sprite.scale.set(scale, scale);
       }
     }
   }
 
+  private createSprite(index: number): Sprite {
+    const sprite = new Sprite();
+    sprite.anchor.set(0.5);
+    sprite.alpha = 0.9;
+    this.sprites[index] = sprite;
+    this.view.addChild(sprite);
+    return sprite;
+  }
+
   destroy(): void {
-    this.view.destroy();
+    this.destroyed = true;
+    this.view.destroy({ children: true });
+    this.sprites = [];
   }
 }
