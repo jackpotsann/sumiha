@@ -61,10 +61,12 @@ interface SlashEffect {
 
 // 段ごとの軌跡スプライト設定。dx/dyはプレイヤー足元中心からのオフセット(論理px)。
 // 元画像(trail-*.png)は左向きに振った軌跡として扱い、右向きは反転する。
+// flipY: 弧が上向きに流れる画像を上下反転して下向きに揃える(180°回転だと
+// 筆の入り=振り始めの位置まで逆になるため反転で対処)
 const TRAIL_CONF = {
-  1: { index: 0, width: 190, dx: 55, dy: -90, splatX: 0.5, splatY: 1, power: 1 },
-  2: { index: 1, width: 250, dx: 75, dy: -70, splatX: 1, splatY: -0.15, power: 1 },
-  3: { index: 2, width: 280, dx: 75, dy: -65, splatX: 1, splatY: -0.5, power: 1.5 },
+  1: { index: 0, width: 190, dx: 55, dy: -90, splatX: 0.5, splatY: 1, power: 1, flipY: false },
+  2: { index: 1, width: 250, dx: 75, dy: -70, splatX: 1, splatY: -0.15, power: 1, flipY: false },
+  3: { index: 2, width: 280, dx: 75, dy: -65, splatX: 1, splatY: -0.5, power: 1.5, flipY: true },
 } as const;
 
 function clamp(v: number, min: number, max: number): number {
@@ -418,11 +420,12 @@ export class PlayScene implements Scene {
       const sprite = new Sprite(tex);
       sprite.anchor.set(0.5);
       const s = conf.width / tex.width;
+      const sy = conf.flipY ? -s : s;
       sprite.position.set(cx + f * conf.dx, feetY + conf.dy);
-      sprite.scale.set(-f * s, s); // 元画像は左向きの振りとして扱う
+      sprite.scale.set(-f * s, sy); // 元画像は左向きの振りとして扱う
       sprite.alpha = 0;
       this.container.addChild(sprite);
-      this.slashEffects.push({ sprite, age: 0, sx: -f * s, sy: s });
+      this.slashEffects.push({ sprite, age: 0, sx: -f * s, sy });
     }
 
     this.splatter.emit({
