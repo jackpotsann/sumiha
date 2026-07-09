@@ -57,6 +57,11 @@ export class PlayerFsm {
     return this.invulnTimer;
   }
 
+  /** 現在の斬撃が空中発動か(描画でポーズを切り替えるために公開) */
+  get isAirSlash(): boolean {
+    return this.airSlash;
+  }
+
   private isSlashing(): boolean {
     return this.state === 'slash1' || this.state === 'slash2' || this.state === 'slash3';
   }

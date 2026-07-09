@@ -1,7 +1,7 @@
 // プレイシーン(Phase 1)。ロジック(Player/FSM/敵/飛沫)とPixi描画の橋渡しは
 // このクラスだけが行う。敵のスポーンはPhase 1のデモ用ウェーブ(ステージJSON駆動はPhase 2)。
-import { Container, Graphics } from 'pixi.js';
-import type { Renderer } from 'pixi.js';
+import { Assets, Container, Graphics, Sprite } from 'pixi.js';
+import type { Renderer, Texture } from 'pixi.js';
 import { playSlashSe } from '../audio/slashSe';
 import { aabbOverlap } from '../core/aabb';
 import {
@@ -23,7 +23,6 @@ import { PlayerFsm } from '../entities/playerFsm';
 import { PlayerSpriteView } from '../entities/playerSpriteView';
 import { BrushStrokeView } from '../ink/brushRender';
 import { buildStroke } from '../ink/brushStroke';
-import type { Vec2 } from '../ink/brushStroke';
 import { InkSplatterSystem } from '../ink/inkSplatter';
 import { InkSplatterView } from '../ink/inkSplatterView';
 import { InkStainLayer } from '../ink/inkStain';
@@ -54,9 +53,19 @@ const PLAYER_START_X = 200;
 const DEATH_DUST_INTERVAL = 0.04; // 塵化: 体から墨の粒が剥がれる間隔(秒)
 
 interface SlashEffect {
-  view: BrushStrokeView;
+  sprite: Sprite;
   age: number;
+  sx: number; // 基準スケール(向き反転込み)
+  sy: number;
 }
+
+// 段ごとの軌跡スプライト設定。dx/dyはプレイヤー足元中心からのオフセット(論理px)。
+// 元画像(trail-*.png)は左向きに振った軌跡として扱い、右向きは反転する。
+const TRAIL_CONF = {
+  1: { index: 0, width: 190, dx: 55, dy: -90, splatX: 0.5, splatY: 1, power: 1 },
+  2: { index: 1, width: 250, dx: 75, dy: -70, splatX: 1, splatY: -0.15, power: 1 },
+  3: { index: 2, width: 280, dx: 75, dy: -65, splatX: 1, splatY: -0.5, power: 1.5 },
+} as const;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -75,7 +84,7 @@ export class PlayScene implements Scene {
   private readonly enemyViews = new Map<Enemy, EnemyView>();
   private readonly enemyLayer = new Container();
   private readonly hitboxOverlay = new Graphics();
-  private slashSeed = 1; // 振りごとに変えて軌跡の表情を散らす
+  private trailTextures: Texture[] | null = null; // 斬撃軌跡(Gemini製、非同期ロード)
   private swingId = 0; // 同じ振りの多段ヒット防止
   private hitstopTimer = 0; // ヒットストップ(SPEC 6.1)中はロジックを止める
   private respawnTimer = 0; // 死亡してから復活までの残り秒数
@@ -117,6 +126,17 @@ export class PlayScene implements Scene {
     );
     this.rebuildGroundStroke();
     this.stage.addChild(this.container);
+    void this.loadTrailTextures();
+  }
+
+  /** Gemini製の斬撃軌跡テクスチャ(SPEC 5.8)。読み込み完了までは飛沫とSEのみで振れる */
+  private async loadTrailTextures(): Promise<void> {
+    const base = import.meta.env.BASE_URL;
+    this.trailTextures = await Promise.all(
+      ['trail-v', 'trail-h', 'trail-arc'].map((n) =>
+        Assets.load<Texture>(`${base}art/fx/${n}.png`),
+      ),
+    );
   }
 
   update(dt: number): void {
@@ -206,7 +226,7 @@ export class PlayScene implements Scene {
 
   exit(): void {
     this.stage.removeChild(this.container);
-    for (const fx of this.slashEffects) fx.view.destroy();
+    for (const fx of this.slashEffects) fx.sprite.destroy();
     this.slashEffects.length = 0;
     for (const [, view] of this.enemyViews) view.destroy();
     this.enemyViews.clear();
@@ -385,87 +405,51 @@ export class PlayScene implements Scene {
     this.enemyLayer.addChild(view.view);
   }
 
-  /** 斬撃開始: 軌跡の筆致+方向に沿った飛沫+SE(SPEC 5.6/8) */
+  /** 斬撃開始: Gemini製の軌跡スプライト+方向に沿った飛沫+SE(SPEC 5.6/5.8/8) */
   private onSlashStarted(stage: 1 | 2 | 3): void {
     this.swingId++;
     const f = this.fsm.facing;
     const cx = this.playerCenterX();
     const feetY = this.player.y + this.player.height;
+    const conf = TRAIL_CONF[stage];
 
-    // 段ごとの軌跡: 縦 → 横 → 払い(SPEC 6.2)。制御点はプレイヤー基準
-    let points: Vec2[];
-    let width: number;
-    let splatterDir: Vec2;
-    let power = 1;
-    // ポーズ画像の刃筋に合わせた軌跡(Phase 1.5でスプライトの構えに再調整)
-    if (stage === 1) {
-      // 縦: 振りかぶり(頭上)から前方へ振り下ろす
-      points = [
-        { x: cx + f * 10, y: feetY - 155 },
-        { x: cx + f * 80, y: feetY - 95 },
-        { x: cx + f * 105, y: feetY - 18 },
-      ];
-      width = 15;
-      splatterDir = { x: f * 0.5, y: 1 }; // 振り下ろし方向
-    } else if (stage === 2) {
-      // 横: 回転構えからの水平薙ぎ(胸の高さ)
-      points = [
-        { x: cx - f * 25, y: feetY - 85 },
-        { x: cx + f * 70, y: feetY - 76 },
-        { x: cx + f * 145, y: feetY - 62 },
-      ];
-      width = 17;
-      splatterDir = { x: f, y: -0.15 };
-    } else {
-      // 払い: 地擦りから前方上方へ振り抜く
-      points = [
-        { x: cx - f * 35, y: feetY - 8 },
-        { x: cx + f * 70, y: feetY - 22 },
-        { x: cx + f * 160, y: feetY - 60 },
-      ];
-      width = 22;
-      splatterDir = { x: f, y: -0.5 };
-      power = 1.5; // 払いは飛沫も派手に
+    const tex = this.trailTextures?.[conf.index];
+    if (tex) {
+      const sprite = new Sprite(tex);
+      sprite.anchor.set(0.5);
+      const s = conf.width / tex.width;
+      sprite.position.set(cx + f * conf.dx, feetY + conf.dy);
+      sprite.scale.set(-f * s, s); // 元画像は左向きの振りとして扱う
+      sprite.alpha = 0;
+      this.container.addChild(sprite);
+      this.slashEffects.push({ sprite, age: 0, sx: -f * s, sy: s });
     }
 
-    const geo = buildStroke(points, {
-      seed: this.slashSeed++,
-      baseWidth: width,
-      entry: 'sharp',
-      exit: 'harai',
-      // 速い振りほどかすれる(SPEC 5.6)— 3段目は基準+0.15
-      scratchiness: Math.min(1, tuning.strokeScratchiness + (stage === 3 ? 0.15 : 0.05)),
-      // 刃筋はブレの少ない滑らかな弧にする(リアルさ: 手ブレ感はかすれ側で出す)
-      wobble: 0.22,
-      samples: 56,
-    });
-    const view = new BrushStrokeView(geo, { nijimi: stage === 3 });
-    view.setProgress(0);
-    this.container.addChild(view.view);
-    this.slashEffects.push({ view, age: 0 });
-
     this.splatter.emit({
-      x: cx + f * 50,
-      y: feetY - 45,
-      dirX: splatterDir.x,
-      dirY: splatterDir.y,
-      speed: tuning.splatterSpeed * power,
-      count: Math.round(tuning.splatterCount * power),
+      x: cx + f * 60,
+      y: feetY - 60,
+      dirX: f * conf.splatX,
+      dirY: conf.splatY,
+      speed: tuning.splatterSpeed * conf.power,
+      count: Math.round(tuning.splatterCount * conf.power),
       spread: 1.1,
     });
     playSlashSe(stage, tuning);
   }
 
-  /** 軌跡の描き順アニメ→保持→フェードアウト */
+  /** 軌跡のアニメ: すっと現れ(僅かに拡大)→保持→薄れて消える */
   private updateSlashEffects(dt: number): void {
     for (let i = this.slashEffects.length - 1; i >= 0; i--) {
       const fx = this.slashEffects[i];
       fx.age += dt;
-      fx.view.setProgress(Math.min(1, fx.age / SLASH_DRAW_TIME));
+      const draw = Math.min(1, fx.age / SLASH_DRAW_TIME);
+      fx.sprite.alpha = draw;
+      const pop = 0.9 + 0.1 * draw;
+      fx.sprite.scale.set(fx.sx * pop, fx.sy * pop);
       const fadeAge = fx.age - SLASH_DRAW_TIME - SLASH_HOLD_TIME;
-      if (fadeAge > 0) fx.view.view.alpha = Math.max(0, 1 - fadeAge / SLASH_FADE_TIME);
+      if (fadeAge > 0) fx.sprite.alpha = Math.max(0, 1 - fadeAge / SLASH_FADE_TIME);
       if (fadeAge > SLASH_FADE_TIME) {
-        fx.view.destroy();
+        fx.sprite.destroy();
         this.slashEffects.splice(i, 1);
       }
     }

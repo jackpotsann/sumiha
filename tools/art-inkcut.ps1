@@ -18,15 +18,16 @@ using System.Drawing;
 using System.Drawing.Imaging;
 
 public static class InkCut {
-  // src の横方向 fx0..fx1(割合)を切り出し、墨の濃さ→アルファに変換して dst へ保存する
-  public static string Process(string src, string dst, double fx0, double fx1) {
+  // src の横 fx0..fx1・縦 fy0..fy1(割合)を切り出し、墨の濃さ→アルファに変換して dst へ保存する
+  public static string Process(string src, string dst, double fx0, double fx1, double fy0 = 0, double fy1 = 1) {
     using (var bmp = new Bitmap(src)) {
       int x0 = (int)(bmp.Width * fx0), x1 = (int)(bmp.Width * fx1);
-      int w = x1 - x0, h = bmp.Height;
+      int y0 = (int)(bmp.Height * fy0), y1 = (int)(bmp.Height * fy1);
+      int w = x1 - x0, h = y1 - y0;
 
-      // 紙の明るさを上端の帯からサンプリング(シートごとの露出差を吸収)
+      // 紙の明るさを領域上端の帯からサンプリング(シートごとの露出差を吸収)
       double paper = 0; int n = 0;
-      for (int y = 0; y < Math.Min(40, h); y++)
+      for (int y = y0; y < Math.Min(y0 + 40, y1); y++)
         for (int x = x0; x < x1; x += 8) {
           var c = bmp.GetPixel(x, y);
           paper += (c.R + c.G + c.B) / 3.0; n++;
@@ -37,7 +38,7 @@ public static class InkCut {
       int minX = w, minY = h, maxX = -1, maxY = -1;
       for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
-          var c = bmp.GetPixel(x0 + x, y);
+          var c = bmp.GetPixel(x0 + x, y0 + y);
           double lum = (c.R + c.G + c.B) / 3.0;
           double a = 1.0 - lum / paper;
           if (a < 0) a = 0; if (a > 1) a = 1;
@@ -82,3 +83,21 @@ New-Item -ItemType Directory -Force $out | Out-Null
 [InkCut]::Process("$raw\player-03.png", "$out\pose-sweep.png", 0.32, 0.66)
 [InkCut]::Process("$raw\player-03.png", "$out\pose-spin.png",  0.66, 1.00)
 [InkCut]::Process("$raw\player-04.png", "$out\pose-hurt.png",  0.00, 1.00)
+# 追加ポーズ(2026-07-09): 払いの決め(突き)と空中斬り(シート右半分)
+[InkCut]::Process("$raw\player-07-finish.png", "$out\pose-finish.png", 0.00, 1.00)
+[InkCut]::Process("$raw\player-05-sheet-airslash.png", "$out\pose-airslash.png", 0.50, 1.00)
+
+# 斬撃軌跡と飛沫の粒(public/art/fx/)
+$fx = Join-Path $root 'public\art\fx'
+New-Item -ItemType Directory -Force $fx | Out-Null
+[InkCut]::Process("$raw\trail-v-01.png",   "$fx\trail-v.png",   0.00, 1.00)
+[InkCut]::Process("$raw\trail-h-01.png",   "$fx\trail-h.png",   0.00, 1.00)
+[InkCut]::Process("$raw\trail-arc-01.png", "$fx\trail-arc.png", 0.00, 1.00)
+# 飛沫の粒シート: 4列×3行の格子を1粒ずつ切り出す
+for ($r = 0; $r -lt 3; $r++) {
+  for ($c = 0; $c -lt 4; $c++) {
+    $i = $r * 4 + $c
+    [InkCut]::Process("$raw\fx-droplets-01.png", "$fx\drop-$i.png",
+      $c * 0.25, ($c + 1) * 0.25, [double]$r / 3, ([double]$r + 1) / 3)
+  }
+}

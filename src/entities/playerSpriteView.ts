@@ -5,8 +5,27 @@ import { Assets, Container, Sprite, Texture } from 'pixi.js';
 import type { Player } from './player';
 import type { PlayerFsm, PlayerState } from './playerFsm';
 
-type PoseName = 'idle' | 'run' | 'raise' | 'jump' | 'sweep' | 'spin' | 'hurt';
-const POSE_NAMES: PoseName[] = ['idle', 'run', 'raise', 'jump', 'sweep', 'spin', 'hurt'];
+type PoseName =
+  | 'idle'
+  | 'run'
+  | 'raise'
+  | 'jump'
+  | 'sweep'
+  | 'spin'
+  | 'hurt'
+  | 'finish'
+  | 'airslash';
+const POSE_NAMES: PoseName[] = [
+  'idle',
+  'run',
+  'raise',
+  'jump',
+  'sweep',
+  'spin',
+  'hurt',
+  'finish',
+  'airslash',
+];
 
 // 状態→ポーズ画像の対応。のけぞり(hurt)は死亡と共用
 const POSE_BY_STATE: Record<PlayerState, PoseName> = {
@@ -15,7 +34,7 @@ const POSE_BY_STATE: Record<PlayerState, PoseName> = {
   air: 'jump',
   slash1: 'raise', // 縦: 振りかぶり
   slash2: 'spin', // 横: 回転構え
-  slash3: 'sweep', // 払い: 地擦りの振り抜き
+  slash3: 'finish', // 払い: 水平に振り抜いた決め(sweepは「地面を切っている」ように見えるため差し替え)
   hurt: 'hurt',
   dead: 'hurt',
 };
@@ -30,6 +49,8 @@ const BASE_FACING: Record<PoseName, -1 | 1> = {
   sweep: -1,
   spin: 1,
   hurt: 1,
+  finish: 1,
+  airslash: 1,
 };
 
 // 見た目の大きさ(論理px)。当たり判定の矩形(80px)より大きい=笠・裾のはみ出し分
@@ -70,7 +91,9 @@ export class PlayerSpriteView {
     this.time += dt;
     this.view.position.set(player.x + player.width / 2, player.y + player.height);
 
-    const pose = POSE_BY_STATE[fsm.state];
+    let pose = POSE_BY_STATE[fsm.state];
+    // 空中斬撃は専用ポーズ(空中で袈裟懸けに振り下ろす)
+    if (fsm.state === 'slash1' && fsm.isAirSlash) pose = 'airslash';
     const tex = this.textures.get(pose);
     if (tex) {
       if (this.sprite.texture !== tex) this.sprite.texture = tex;
