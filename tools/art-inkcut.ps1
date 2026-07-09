@@ -93,6 +93,10 @@ New-Item -ItemType Directory -Force $fx | Out-Null
 [InkCut]::Process("$raw\trail-v-01.png",   "$fx\trail-v.png",   0.00, 1.00)
 [InkCut]::Process("$raw\trail-h-01.png",   "$fx\trail-h.png",   0.00, 1.00)
 [InkCut]::Process("$raw\trail-arc-01.png", "$fx\trail-arc.png", 0.00, 1.00)
+# 軌跡バリエーション第2弾(2026-07-09): ランダム表示用
+[InkCut]::Process("$raw\trail-v-02.png",   "$fx\trail-v2.png",   0.00, 1.00)
+[InkCut]::Process("$raw\trail-arc-02.png", "$fx\trail-arc2.png", 0.00, 1.00)
+[InkCut]::Process("$raw\trail-h-02.png",   "$fx\trail-h2.png",   0.00, 1.00)
 # 飛沫の粒シート: 4列×3行の格子を1粒ずつ切り出す
 for ($r = 0; $r -lt 3; $r++) {
   for ($c = 0; $c -lt 4; $c++) {

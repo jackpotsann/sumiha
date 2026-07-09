@@ -61,14 +61,62 @@ interface SlashEffect {
 
 // 段ごとの軌跡スプライト設定。dx/dyはプレイヤー足元中心からのオフセット(論理px)。
 // 元画像(trail-*.png)は左向きに振った軌跡として扱い、右向きは反転する。
-// 軌跡の割当: 1=縦振り、2=円弧(回転構えの振り回しに合う)、3=横一文字(突きの剣筋)。
-// rot: 画像の斜めの流れを剣筋に合わせる回転(左右どちら向きでも同じ値で揃う)。
+// 軌跡の割当: 1=縦振り、2=円弧(回転構えの振り回し)、3=横一文字(突きの剣筋)。
+// 各段とも複数バリエーションからランダムに1枚選ぶ(同じ絵の使い回し感を消す)。
+// rot: 剣筋に合わせる回転(左向き基準。右向きは符号を反転して鏡映を保つ)。
 // flipY: 弧の上下反転(180°回転だと筆の入り位置まで逆になるため反転で対処)。
-const TRAIL_CONF = {
-  1: { index: 0, width: 190, dx: 55, dy: -90, rot: 0, flipY: false, splatX: 0.5, splatY: 1, power: 1 },
-  2: { index: 2, width: 260, dx: 60, dy: -75, rot: 0, flipY: false, splatX: 1, splatY: -0.15, power: 1 },
-  3: { index: 1, width: 260, dx: 90, dy: -100, rot: -0.5, flipY: false, splatX: 1, splatY: -0.5, power: 1.5 },
-} as const;
+interface TrailVariant {
+  file: string;
+  rot: number;
+  flipY: boolean;
+}
+interface TrailStageConf {
+  width: number;
+  dx: number;
+  dy: number;
+  splatX: number;
+  splatY: number;
+  power: number;
+  variants: TrailVariant[];
+}
+const TRAIL_CONF: Record<1 | 2 | 3, TrailStageConf> = {
+  1: {
+    width: 190,
+    dx: 55,
+    dy: -90,
+    splatX: 0.5,
+    splatY: 1,
+    power: 1,
+    variants: [
+      { file: 'trail-v', rot: 0, flipY: false },
+      { file: 'trail-v2', rot: 0, flipY: false },
+    ],
+  },
+  2: {
+    width: 260,
+    dx: 60,
+    dy: -75,
+    splatX: 1,
+    splatY: -0.15,
+    power: 1,
+    variants: [
+      { file: 'trail-arc', rot: 0, flipY: false },
+      { file: 'trail-arc2', rot: 0, flipY: false },
+    ],
+  },
+  3: {
+    width: 260,
+    dx: 90,
+    dy: -100,
+    splatX: 1,
+    splatY: -0.5,
+    power: 1.5,
+    variants: [
+      { file: 'trail-h', rot: -0.5, flipY: false },
+      { file: 'trail-h2', rot: 0, flipY: false },
+    ],
+  },
+};
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -87,7 +135,7 @@ export class PlayScene implements Scene {
   private readonly enemyViews = new Map<Enemy, EnemyView>();
   private readonly enemyLayer = new Container();
   private readonly hitboxOverlay = new Graphics();
-  private trailTextures: Texture[] | null = null; // 斬撃軌跡(Gemini製、非同期ロード)
+  private trailTextures: Map<string, Texture> | null = null; // 斬撃軌跡(Gemini製、非同期ロード)
   private swingId = 0; // 同じ振りの多段ヒット防止
   private hitstopTimer = 0; // ヒットストップ(SPEC 6.1)中はロジックを止める
   private respawnTimer = 0; // 死亡してから復活までの残り秒数
@@ -135,11 +183,13 @@ export class PlayScene implements Scene {
   /** Gemini製の斬撃軌跡テクスチャ(SPEC 5.8)。読み込み完了までは飛沫とSEのみで振れる */
   private async loadTrailTextures(): Promise<void> {
     const base = import.meta.env.BASE_URL;
-    this.trailTextures = await Promise.all(
-      ['trail-v', 'trail-h', 'trail-arc'].map((n) =>
-        Assets.load<Texture>(`${base}art/fx/${n}.png`),
-      ),
+    const files = [
+      ...new Set(Object.values(TRAIL_CONF).flatMap((c) => c.variants.map((v) => v.file))),
+    ];
+    const textures = await Promise.all(
+      files.map((n) => Assets.load<Texture>(`${base}art/fx/${n}.png`)),
     );
+    this.trailTextures = new Map(files.map((n, i) => [n, textures[i]]));
   }
 
   update(dt: number): void {
@@ -416,15 +466,18 @@ export class PlayScene implements Scene {
     const feetY = this.player.y + this.player.height;
     const conf = TRAIL_CONF[stage];
 
-    const tex = this.trailTextures?.[conf.index];
+    // バリエーションからランダムに1枚(新旧のプール)
+    const variant = conf.variants[Math.floor(Math.random() * conf.variants.length)];
+    const tex = this.trailTextures?.get(variant.file);
     if (tex) {
       const sprite = new Sprite(tex);
       sprite.anchor.set(0.5);
       const s = conf.width / tex.width;
-      const sy = conf.flipY ? -s : s;
+      const sy = variant.flipY ? -s : s;
       sprite.position.set(cx + f * conf.dx, feetY + conf.dy);
       sprite.scale.set(-f * s, sy); // 元画像は左向きの振りとして扱う
-      sprite.rotation = conf.rot;
+      // 右向き(鏡映)時は回転の符号も反転し、左右で剣筋を対称に揃える
+      sprite.rotation = -f * variant.rot;
       sprite.alpha = 0;
       this.container.addChild(sprite);
       this.slashEffects.push({ sprite, age: 0, sx: -f * s, sy });
