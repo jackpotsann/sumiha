@@ -28,7 +28,7 @@ export interface Tuning {
 
 export const tuning: Tuning = {
   moveSpeed: 280,
-  gravity: 2200,
+  gravity: 2700, // Phase 1.5実機調整で確定(2026-07-09)
   jumpVelocity: 750,
   jumpCutMultiplier: 0.45,
   coyoteTime: 0.1,
@@ -37,8 +37,8 @@ export const tuning: Tuning = {
   splatterSpeed: 420,
   splatterGravity: 1500, // Phase 1実機調整で確定(2026-07-08)
   strokeScratchiness: 0.35,
-  slash1Duration: 0.22, // Phase 1確定: 斬撃1〜3すべて0.22
-  slash2Duration: 0.22,
+  slash1Duration: 0.18, // Phase 1.5実機調整で確定(2026-07-09): 1・2段は0.18、3段は0.22
+  slash2Duration: 0.18,
   slash3Duration: 0.22,
   slash3Recovery: 0.3,
   hurtStun: 0.3,
