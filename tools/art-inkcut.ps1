@@ -41,6 +41,9 @@ public static class InkCut {
           var c = bmp.GetPixel(x0 + x, y0 + y);
           double lum = (c.R + c.G + c.B) / 3.0;
           double a = 1.0 - lum / paper;
+          // ノイズゲート: 紙の繊維ノイズ(薄いアルファ)を切り捨てる。
+          // 10%未満は透明、それ以上は元の階調に滑らかに戻す
+          a = (a - 0.10) / 0.90;
           if (a < 0) a = 0; if (a > 1) a = 1;
           byte ab = (byte)(a * 255);
           alpha[y * w + x] = ab;
@@ -97,6 +100,17 @@ New-Item -ItemType Directory -Force $fx | Out-Null
 [InkCut]::Process("$raw\trail-v-02.png",   "$fx\trail-v2.png",   0.00, 1.00)
 [InkCut]::Process("$raw\trail-arc-02.png", "$fx\trail-arc2.png", 0.00, 1.00)
 [InkCut]::Process("$raw\trail-h-02.png",   "$fx\trail-h2.png",   0.00, 1.00)
+# 敵(2026-07-09): 墨足軽4ポーズ・飛墨3ポーズ
+$enemy = Join-Path $root 'public\art\enemy'
+New-Item -ItemType Directory -Force $enemy | Out-Null
+[InkCut]::Process("$raw\enemy-ashigaru-01.png", "$enemy\ashigaru-idle.png",  0.00, 0.24)
+[InkCut]::Process("$raw\enemy-ashigaru-01.png", "$enemy\ashigaru-walk.png",  0.24, 0.45)
+[InkCut]::Process("$raw\enemy-ashigaru-01.png", "$enemy\ashigaru-raise.png", 0.45, 0.68)
+[InkCut]::Process("$raw\enemy-ashigaru-01.png", "$enemy\ashigaru-slash.png", 0.68, 1.00)
+[InkCut]::Process("$raw\enemy-crow-01.png", "$enemy\crow-up.png",   0.00, 0.36)
+[InkCut]::Process("$raw\enemy-crow-01.png", "$enemy\crow-mid.png",  0.36, 0.68)
+[InkCut]::Process("$raw\enemy-crow-01.png", "$enemy\crow-dive.png", 0.68, 1.00)
+
 # 飛沫の粒シート: 4列×3行の格子を1粒ずつ切り出す
 for ($r = 0; $r -lt 3; $r++) {
   for ($c = 0; $c -lt 4; $c++) {

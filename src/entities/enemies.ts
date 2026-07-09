@@ -31,7 +31,7 @@ export interface EnemyCtx {
   groundY: number;
 }
 
-type CrowMode = 'fly' | 'dive' | 'climb';
+export type CrowMode = 'fly' | 'dive' | 'climb';
 
 /** 足元中心(x, y=接地線/飛行中心)をアンカーとする敵の共通ロジック */
 export class Enemy {
@@ -84,6 +84,11 @@ export class Enemy {
       case 'gone':
         break;
     }
+  }
+
+  /** 飛墨の飛行モード(描画がポーズを切り替えるために公開) */
+  get flightMode(): CrowMode {
+    return this.crowMode;
   }
 
   /** 本体の当たり判定(接触ダメージ・被斬撃の両方に使う)。活動中のみ */
