@@ -17,6 +17,9 @@ export interface Tuning {
   dodgeSpeed: number; // px/s 前方ステップの速度
   dodgeDuration: number; // s ステップの長さ
   dodgeInvuln: number; // s 回避開始からの無敵
+  // --- カメラ(Phase 2 Step C)---
+  cameraLookahead: number; // px 進行方向への先読み距離
+  cameraLerp: number; // 1/s 追従の速さ(大きいほど機敏)
   // --- 一閃=溜め斬り(Phase 2、SPEC 6.2/5.6)---
   issenChargeTime: number; // s 溜め完了までの長押し時間
   issenDuration: number; // s 一閃の振り時間(振り切る)
@@ -48,6 +51,8 @@ export const tuning: Tuning = {
   dodgeSpeed: 520, // SPEC 6.1初期値
   dodgeDuration: 0.18,
   dodgeInvuln: 0.3,
+  cameraLookahead: 140, // Step C初期値(実機調整対象)
+  cameraLerp: 6,
   issenChargeTime: 1.2, // SPEC 6.2初期値
   issenDuration: 0.4,
   hitstopIssenMs: 120, // SPEC 6.1
@@ -99,6 +104,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { key: 'dodgeSpeed', label: '回避速度 (px/s)', min: 200, max: 900, step: 10 },
   { key: 'dodgeDuration', label: '回避時間 (s)', min: 0.1, max: 0.4, step: 0.01 },
   { key: 'dodgeInvuln', label: '回避無敵 (s)', min: 0, max: 0.6, step: 0.05 },
+  { key: 'cameraLookahead', label: 'カメラ先読み (px)', min: 0, max: 400, step: 10 },
+  { key: 'cameraLerp', label: 'カメラ追従速さ (1/s)', min: 1, max: 20, step: 0.5 },
   { key: 'issenChargeTime', label: '一閃 溜め時間 (s)', min: 0.5, max: 2.5, step: 0.1 },
   { key: 'issenDuration', label: '一閃 振り時間 (s)', min: 0.2, max: 0.8, step: 0.05 },
   { key: 'hitstopIssenMs', label: '一閃ヒットストップ (ms)', min: 0, max: 300, step: 10 },

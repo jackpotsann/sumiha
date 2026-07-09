@@ -1,7 +1,9 @@
-// 矩形プレイヤー(Phase 0)。移動・重力・可変ジャンプ・コヨーテタイム・
-// 入力バッファを持つ純ロジック。Pixiに依存しない(CLAUDE.md規約)。
-// Phase 1で状態機械(SPEC 6.3)に置き換わる予定だが、物理部分はここが土台。
+// 矩形プレイヤーの物理(移動・重力・可変ジャンプ・コヨーテタイム・入力バッファ)。
+// 純ロジック — Pixiに依存しない(CLAUDE.md規約)。状態はPlayerFsm(SPEC 6.3)が持つ。
+// 地形はステージJSON由来の足場リスト(SPEC 6.6)との片面AABB判定(Phase 2 Step C)。
+import type { Rect } from '../core/aabb';
 import type { InputSnapshot } from '../core/input';
+import { findLanding } from '../core/platforms';
 import type { Tuning } from '../core/tuning';
 
 function clamp(v: number, min: number, max: number): number {
@@ -28,24 +30,32 @@ export class Player {
 
   /**
    * 1ロジックフレーム分の更新。
-   * Phase 0 の地形は水平な地面1枚(groundY)のみ。Phase 2でステージJSONの
-   * 矩形リストとのAABB判定に差し替える。
+   * platforms はステージJSON由来の足場矩形リスト。上面のみの片面判定なので、
+   * 下から飛び乗れる(SPEC 6.6: floating足場)。
    */
-  update(dt: number, input: InputSnapshot, t: Tuning, groundY: number, worldWidth: number): void {
+  update(
+    dt: number,
+    input: InputSnapshot,
+    t: Tuning,
+    platforms: readonly Rect[],
+    worldWidth: number,
+  ): void {
     // 先行入力: 押した瞬間からinputBufferTimeの間だけ有効
     if (input.jumpPressed) this.jumpBufferTimer = t.inputBufferTime;
 
-    // 水平移動(Phase 0は加減速なしの即応。手触り調整はPhase 1)
+    // 水平移動(加減速なしの即応)
     this.vx = input.moveX * t.moveSpeed;
     this.x = clamp(this.x + this.vx * dt, 0, worldWidth - this.width);
 
-    // 重力
+    // 重力(垂直移動前の足元位置を控え、上面をまたいだかで着地を判定する)
+    const prevBottom = this.y + this.height;
     this.vy += t.gravity * dt;
     this.y += this.vy * dt;
 
-    // 地面判定
-    if (this.y + this.height >= groundY) {
-      this.y = groundY - this.height;
+    // 着地判定(片面)。上昇中(vy<0)は landing が成立しないのですり抜ける
+    const landing = findLanding(this.x, this.x + this.width, prevBottom, this.y + this.height, platforms);
+    if (landing !== null) {
+      this.y = landing - this.height;
       this.vy = 0;
       this.onGround = true;
     } else {

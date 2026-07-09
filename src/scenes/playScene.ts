@@ -1,14 +1,16 @@
-// プレイシーン(Phase 1)。ロジック(Player/FSM/敵/飛沫)とPixi描画の橋渡しは
-// このクラスだけが行う。敵のスポーンはPhase 1のデモ用ウェーブ(ステージJSON駆動はPhase 2)。
-import { Assets, Container, Graphics, Sprite } from 'pixi.js';
+// プレイシーン。ロジック(Player/FSM/敵/飛沫/ステージ)とPixi描画の橋渡しは
+// このクラスだけが行う。Phase 2 Step C: ステージJSON駆動(SPEC 6.6)+横スクロールカメラ。
+// 画面はworld(カメラで動く世界)とscreen固定UI(枠・溜めゲージ・クリア表示)の2層。
+import { Assets, Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { Renderer, Texture } from 'pixi.js';
 import { playSlashSe } from '../audio/slashSe';
 import { aabbOverlap } from '../core/aabb';
+import { Camera } from '../core/camera';
 import {
   COLOR_SHU,
   COLOR_SUMI_DARK,
   COLOR_SUMI_MID,
-  GROUND_Y,
+  COLOR_WASHI,
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
 } from '../core/constants';
@@ -26,6 +28,9 @@ import { buildStroke } from '../ink/brushStroke';
 import { InkSplatterSystem } from '../ink/inkSplatter';
 import { InkSplatterView } from '../ink/inkSplatterView';
 import { InkStainLayer } from '../ink/inkStain';
+import stage1Json from '../stages/stage1_bamboo.json';
+import { groundYAt, parseStage } from '../stages/stageData';
+import type { StageData } from '../stages/stageData';
 import { ChargeGauge } from '../ui/chargeGauge';
 
 const SPLATTER_CAPACITY = 2000; // SPEC 9: 同時パーティクル上限
@@ -39,26 +44,27 @@ const SLASH_DRAW_TIME = 0.07;
 const SLASH_HOLD_TIME = 0.12;
 const SLASH_FADE_TIME = 0.28;
 
-// 敵スポーン(Phase 1デモ用): 墨足軽は3体前後で群れる(SPEC 6.4)、飛墨は1羽
-const MAX_ASHIGARU = 3;
-const ASHIGARU_SPAWN_INTERVAL = 3.5;
-const CROW_SPAWN_INTERVAL = 8;
-const ASHIGARU_FIRST_SPAWN = 1.2; // シーン開始/復活からの初回出現までの猶予
-const CROW_FIRST_SPAWN = 4;
-const SPAWN_DISTANCE = 420; // プレイヤーからの出現距離
+// ステージスポーン(SPEC 6.6): プレイヤーがこの距離まで近づいたら発動(一度きり)
+const SPAWN_ACTIVATION_DIST = 620;
+const SPAWN_GROUP_SPACING = 70; // count>1のとき横に並べる間隔(SPEC 6.4: 群れ)
 const CROW_TRAIL_INTERVAL = 0.12; // 飛行軌跡の飛沫間隔(SPEC 5.7)
 
 // 撃破時の飛沫量スケール(敵の強さに応じて派手に)。新しい敵はここに追加する
 const DEATH_SPLATTER_SCALE: Record<EnemyKind, number> = { ashigaru: 1.2, crow: 0.8 };
 
-// 死亡→自動リスタート(Phase 1簡易版)。残機制・書き損じ演出はPhase 2(SPEC 6.5)
+// 死亡→自動リスタート(Phase 1簡易版)。残機制・書き損じ演出はPhase 2後続Step(SPEC 6.5)
 const RESPAWN_DELAY = 1.6; // 死亡演出を見せてから復活するまでの秒数
 const PLAYER_START_X = 200;
 const DEATH_DUST_INTERVAL = 0.04; // 塵化: 体から墨の粒が剥がれる間隔(秒)
+const FALL_DEATH_MARGIN = 200; // 画面下端をこれだけ越えたら落下死(Step C汎用処理)
 
 // 一閃(SPEC 5.6/6.2): 画面振動と多段ヒットの刻み
 const SHAKE_TIME = 0.35;
 const ISSEN_TICK_INTERVAL = 0.12; // この間隔で同じ敵に再ヒットできる(多段)
+
+// ステージクリア(仮演出)。タイトル/クリア画面・落款はPhase 3(SPEC 10)
+const CLEAR_RESTART_DELAY = 3.0;
+const CLEAR_FADE_TIME = 0.5;
 
 interface SlashEffect {
   sprite: Sprite;
@@ -146,6 +152,11 @@ function clamp(v: number, min: number, max: number): number {
 
 export class PlayScene implements Scene {
   private readonly container = new Container();
+  /** カメラで動く世界。地形・染み・敵・プレイヤー・飛沫はここに入る */
+  private readonly world = new Container();
+  private readonly strokeLayer = new Container(); // 足場上面の筆致(かすれ率変更で作り直す)
+  private readonly stageData: StageData;
+  private readonly camera = new Camera();
   private readonly player: Player;
   private readonly playerSprite = new PlayerSpriteView();
   private readonly splatter = new InkSplatterSystem(SPLATTER_CAPACITY, SPLATTER_SEED);
@@ -168,9 +179,12 @@ export class PlayScene implements Scene {
   private uiTime = 0; // UIの明滅用経過秒
   private chargeMoteTimer = 0; // 溜め中に立ち上る墨の粒の間隔
   private chargeWasFull = false; // 満タン演出を一度だけ出すためのフラグ
-  private ashigaruTimer = ASHIGARU_FIRST_SPAWN;
-  private crowTimer = CROW_FIRST_SPAWN;
-  private groundStroke: BrushStrokeView | null = null;
+  private readonly spawnFired: boolean[]; // ステージスポーンの発動済みフラグ
+  private cleared = false; // stage_clearトリガー通過済み
+  private clearTimer = 0; // クリア表示→リスタートまでの残り秒数
+  private clearOverlay: Container | null = null;
+  private clearStroke: BrushStrokeView | null = null;
+  private groundStrokes: BrushStrokeView[] = [];
   private groundScratchiness = -1; // スライダー変更検知用
   private wasOnGround = false;
 
@@ -179,32 +193,43 @@ export class PlayScene implements Scene {
     private readonly input: InputSource,
     renderer: Renderer,
   ) {
-    this.player = new Player(PLAYER_START_X, GROUND_Y - 80);
-    this.stains = new InkStainLayer(renderer, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    // ステージJSONは信用せず起動時に検証(不正ならここで明示エラー)
+    this.stageData = parseStage(stage1Json);
+    this.spawnFired = this.stageData.spawns.map(() => false);
+    this.player = new Player(PLAYER_START_X, groundYAt(this.stageData, PLAYER_START_X) - 80);
+    this.stains = new InkStainLayer(renderer, this.stageData.width, LOGICAL_HEIGHT);
   }
 
   enter(): void {
-    // レターボックスの境界を薄墨の枠で示す(論理領域の可視化)
+    // レターボックスの境界を薄墨の枠で示す(論理領域の可視化、画面固定)
     const frame = new Graphics()
       .rect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT)
       .stroke({ width: 2, color: COLOR_SUMI_MID, alpha: 0.15 });
 
-    // 地面: 濃墨の帯 + 上端に一筆の払い(筆致の実地確認を兼ねる)
-    const ground = new Graphics()
-      .rect(0, GROUND_Y + 6, LOGICAL_WIDTH, LOGICAL_HEIGHT - GROUND_Y - 6)
-      .fill({ color: COLOR_SUMI_DARK, alpha: 0.9 });
+    // 地形(SPEC 6.6: 矩形リスト)。groundは画面下端までの濃墨帯、floatingは板状
+    const terrain = new Graphics();
+    for (const p of this.stageData.platforms) {
+      if (p.kind === 'ground') {
+        terrain
+          .rect(p.x, p.y + 6, p.w, LOGICAL_HEIGHT - p.y - 6)
+          .fill({ color: COLOR_SUMI_DARK, alpha: 0.9 });
+      } else {
+        terrain.rect(p.x, p.y + 4, p.w, p.h - 4).fill({ color: COLOR_SUMI_DARK, alpha: 0.85 });
+      }
+    }
 
-    this.container.addChild(
-      frame,
-      ground,
-      this.stains.sprite,
+    this.world.addChild(
+      terrain,
+      this.strokeLayer,
+      this.stains.view,
       this.enemyLayer,
       this.playerSprite.view,
       this.splatterView.view,
       this.hitboxOverlay,
-      this.chargeGauge.view,
     );
-    this.rebuildGroundStroke();
+    this.container.addChild(this.world, frame, this.chargeGauge.view);
+    this.rebuildPlatformStrokes();
+    this.camera.snap(this.playerCenterX(), this.fsm.facing, this.stageData.width, tuning);
     this.stage.addChild(this.container);
     void this.loadTrailTextures();
   }
@@ -257,7 +282,7 @@ export class PlayScene implements Scene {
       });
     }
 
-    // 死亡中: 塵になって崩れながら消え、演出後に自動リスタート(Phase 1。残機制はPhase 2)
+    // 死亡中: 塵になって崩れながら消え、演出後に自動リスタート(残機制は後続Step)
     if (this.fsm.state === 'dead') {
       this.respawnTimer -= dt;
       // 塵化(SPEC 5.5「筆致がほどけて墨に還る」のプレイヤー版): 体から墨の粒が舞う
@@ -290,14 +315,20 @@ export class PlayScene implements Scene {
     // 溜め中は移動速度50%(SPEC 6.3)
     const moveTuning =
       this.fsm.state === 'charge' ? { ...tuning, moveSpeed: tuning.moveSpeed * 0.5 } : tuning;
-    this.player.update(dt, filtered, moveTuning, GROUND_Y, LOGICAL_WIDTH);
+    this.player.update(dt, filtered, moveTuning, this.stageData.platforms, this.stageData.width);
+
+    // 落下死(汎用処理): 画面下端を大きく越えたら即死(ステージ1では発動しない)
+    if (this.fsm.state !== 'dead' && this.player.y > LOGICAL_HEIGHT + FALL_DEATH_MARGIN) {
+      this.fsm.kill();
+      this.respawnTimer = RESPAWN_DELAY;
+    }
 
     // 着地の瞬間: 落下の勢いに応じて足元から飛沫(SPEC 5.4)
     if (this.player.onGround && !this.wasOnGround && fallSpeed > LANDING_MIN_SPEED) {
       const power = Math.min(1, fallSpeed / LANDING_FULL_SPEED);
       this.splatter.emit({
         x: this.player.x + this.player.width / 2,
-        y: GROUND_Y - 2,
+        y: this.player.y + this.player.height - 2,
         dirX: 0,
         dirY: -1, // 上向きに弾け、重力で落ちて染みになる
         speed: tuning.splatterSpeed * power,
@@ -312,7 +343,7 @@ export class PlayScene implements Scene {
       this.player.x = clamp(
         this.player.x + this.fsm.facing * tuning.dodgeSpeed * dt,
         0,
-        LOGICAL_WIDTH - this.player.width,
+        this.stageData.width - this.player.width,
       );
       this.splatter.emit({
         x: this.playerCenterX() - this.fsm.facing * 14,
@@ -369,26 +400,35 @@ export class PlayScene implements Scene {
         this.swingId++;
       }
     }
-    // 画面振動(SPEC 5.6: 一閃)。減衰しながらランダムに揺らす
-    if (this.shakeTimer > 0) {
-      this.shakeTimer -= dt;
-      const k = Math.max(0, this.shakeTimer / SHAKE_TIME) * 8;
-      this.container.position.set((Math.random() - 0.5) * 2 * k, (Math.random() - 0.5) * 2 * k);
-    } else {
-      this.container.position.set(0, 0);
-    }
 
     this.updateEnemies(dt);
-    this.updateCombat();
-    // 死亡中は増援を止める(復活直後に敵が密集するのを防ぐ)
-    if (this.fsm.state !== 'dead') this.updateSpawner(dt);
+    if (!this.cleared) {
+      this.updateCombat();
+      // 死亡中は増援を止める(復活直後に敵が密集するのを防ぐ)
+      if (this.fsm.state !== 'dead') this.updateStageSpawns();
+      this.checkClearTrigger();
+    } else {
+      this.updateClear(dt);
+    }
 
-    const landed = this.splatter.update(dt, tuning.splatterGravity, GROUND_Y + 4);
+    const landed = this.splatter.update(dt, tuning.splatterGravity, this.stageData.baseGroundY + 4);
     this.stains.bake(landed);
     this.updateSlashEffects(dt);
 
-    // かすれ率スライダーが動いたら地面の筆致を作り直す(変更時のみ)
-    if (tuning.strokeScratchiness !== this.groundScratchiness) this.rebuildGroundStroke();
+    // かすれ率スライダーが動いたら足場の筆致を作り直す(変更時のみ)
+    if (tuning.strokeScratchiness !== this.groundScratchiness) this.rebuildPlatformStrokes();
+
+    // カメラ追従 + 一閃の画面振動(減衰しながらランダムに揺らす)
+    this.camera.update(dt, this.playerCenterX(), this.fsm.facing, this.stageData.width, tuning);
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this.shakeTimer > 0) {
+      this.shakeTimer -= dt;
+      const k = Math.max(0, this.shakeTimer / SHAKE_TIME) * 8;
+      shakeX = (Math.random() - 0.5) * 2 * k;
+      shakeY = (Math.random() - 0.5) * 2 * k;
+    }
+    this.world.position.set(-this.camera.x + shakeX, shakeY);
 
     // 描画への反映
     this.uiTime += dt;
@@ -408,7 +448,9 @@ export class PlayScene implements Scene {
     this.slashEffects.length = 0;
     for (const [, view] of this.enemyViews) view.destroy();
     this.enemyViews.clear();
-    this.groundStroke?.destroy();
+    for (const s of this.groundStrokes) s.destroy();
+    this.groundStrokes = [];
+    this.destroyClearOverlay();
     this.playerSprite.destroy();
     this.chargeGauge.destroy();
     this.splatterView.destroy();
@@ -422,13 +464,11 @@ export class PlayScene implements Scene {
 
   /** 敵の更新・飛墨の軌跡飛沫・消滅した敵の掃除 */
   private updateEnemies(dt: number): void {
-    const ctx = {
-      playerX: this.playerCenterX(),
-      playerY: this.player.y + this.player.height / 2,
-      groundY: GROUND_Y,
-    };
+    const playerX = this.playerCenterX();
+    const playerY = this.player.y + this.player.height / 2;
     for (const e of this.enemies) {
-      e.update(dt, ctx);
+      // 接地面は敵ごとの位置で引く(SPEC 6.6: 地形は矩形リスト)
+      e.update(dt, { playerX, playerY, groundY: groundYAt(this.stageData, e.x) });
       // 飛墨は飛行軌跡に小さな飛沫を点々と落とす(SPEC 5.7: 予兆の視覚化)
       if (e.kind === 'crow' && e.state === 'active') {
         e.trailTimer += dt;
@@ -489,7 +529,9 @@ export class PlayScene implements Scene {
         });
         // 地上の敵は足元に大きな染みを残す(SPEC 5.5: 撃破)
         if (died && e.kind === 'ashigaru') {
-          this.stains.bake([{ x: e.x, y: GROUND_Y + 4, radius: 11, vx: dir * 120, vy: 0 }]);
+          this.stains.bake([
+            { x: e.x, y: groundYAt(this.stageData, e.x) + 4, radius: 11, vx: dir * 120, vy: 0 },
+          ]);
         }
       }
     }
@@ -537,52 +579,134 @@ export class PlayScene implements Scene {
       count: Math.round(tuning.splatterCount * 1.5),
       spread: 5,
     });
-    this.stains.bake([{ x: cx, y: GROUND_Y + 4, radius: 14, vx: -this.fsm.facing * 100, vy: 0 }]);
+    this.stains.bake([
+      {
+        x: cx,
+        y: groundYAt(this.stageData, cx) + 4,
+        radius: 14,
+        vx: -this.fsm.facing * 100,
+        vy: 0,
+      },
+    ]);
   }
 
-  /** 自動リスタート: プレイヤー初期位置・HP全快、敵は仕切り直し(SPEC 6.5: 復活で敵は復活) */
+  /** リスタート: プレイヤー初期位置・HP全快、敵とスポーンは仕切り直し(SPEC 6.5: 復活で敵は復活) */
   private respawn(): void {
     this.fsm.reset();
     this.player.x = PLAYER_START_X;
-    this.player.y = GROUND_Y - this.player.height;
+    this.player.y = groundYAt(this.stageData, PLAYER_START_X) - this.player.height;
     this.player.vx = 0;
     this.player.vy = 0;
     for (const [, view] of this.enemyViews) view.destroy();
     this.enemyViews.clear();
     this.enemies.length = 0;
-    this.ashigaruTimer = ASHIGARU_FIRST_SPAWN;
-    this.crowTimer = CROW_FIRST_SPAWN;
+    this.spawnFired.fill(false);
+    this.camera.snap(this.playerCenterX(), this.fsm.facing, this.stageData.width, tuning);
   }
 
-  /** Phase 1のデモ用スポーナー(ステージデータ駆動はPhase 2で置き換え) */
-  private updateSpawner(dt: number): void {
-    this.ashigaruTimer -= dt;
-    this.crowTimer -= dt;
-    const cx = this.playerCenterX();
-    const spawnX = (): number =>
-      clamp(
-        cx < LOGICAL_WIDTH / 2 ? cx + SPAWN_DISTANCE : cx - SPAWN_DISTANCE,
-        60,
-        LOGICAL_WIDTH - 60,
-      );
-
-    if (this.ashigaruTimer <= 0) {
-      this.ashigaruTimer = ASHIGARU_SPAWN_INTERVAL;
-      const count = this.enemies.filter((e) => e.kind === 'ashigaru').length;
-      if (count < MAX_ASHIGARU) this.spawnEnemy('ashigaru', spawnX());
-    }
-    if (this.crowTimer <= 0) {
-      this.crowTimer = CROW_SPAWN_INTERVAL;
-      if (!this.enemies.some((e) => e.kind === 'crow')) this.spawnEnemy('crow', spawnX());
+  /** ステージスポーン(SPEC 6.6): プレイヤーが近づいたら一度だけ湧く */
+  private updateStageSpawns(): void {
+    const px = this.playerCenterX();
+    for (let i = 0; i < this.stageData.spawns.length; i++) {
+      if (this.spawnFired[i]) continue;
+      const s = this.stageData.spawns[i];
+      if (Math.abs(s.x - px) > SPAWN_ACTIVATION_DIST) continue;
+      this.spawnFired[i] = true;
+      for (let k = 0; k < s.count; k++) {
+        const x = clamp(
+          s.x + (k - (s.count - 1) / 2) * SPAWN_GROUP_SPACING,
+          60,
+          this.stageData.width - 60,
+        );
+        this.spawnEnemy(s.type, x);
+      }
     }
   }
 
   private spawnEnemy(kind: EnemyKind, x: number): void {
-    const enemy = new Enemy(kind, x, GROUND_Y);
+    const enemy = new Enemy(kind, x, groundYAt(this.stageData, x));
     const view = new EnemyView(enemy);
     this.enemies.push(enemy);
     this.enemyViews.set(enemy, view);
     this.enemyLayer.addChild(view.view);
+  }
+
+  /** stage_clearトリガー(SPEC 6.6)通過でクリア(仮演出→リスタート) */
+  private checkClearTrigger(): void {
+    if (this.fsm.state === 'dead') return;
+    const px = this.playerCenterX();
+    if (!this.stageData.triggers.some((t) => t.type === 'stage_clear' && px >= t.x)) return;
+    this.cleared = true;
+    this.clearTimer = CLEAR_RESTART_DELAY;
+    this.buildClearOverlay();
+    // 祝いの飛沫(クリアの一筆に添える)
+    this.splatter.emit({
+      x: px,
+      y: this.player.y + 20,
+      dirX: 0,
+      dirY: -1,
+      speed: tuning.splatterSpeed,
+      count: Math.round(tuning.splatterCount * 1.5),
+      spread: 4,
+    });
+  }
+
+  /** クリア仮演出: 画面固定の大きな一筆+白抜きの文字。本演出(落款)はPhase 3 */
+  private buildClearOverlay(): void {
+    const overlay = new Container();
+    const geo = buildStroke(
+      [
+        { x: 60, y: 340 },
+        { x: 420, y: 328 },
+        { x: 840, y: 346 },
+        { x: 1220, y: 332 },
+      ],
+      {
+        seed: 11,
+        baseWidth: 70,
+        entry: 'sharp',
+        exit: 'harai',
+        scratchiness: tuning.strokeScratchiness,
+        wobble: 0.6,
+        samples: 128,
+      },
+    );
+    this.clearStroke = new BrushStrokeView(geo);
+    const label = new Text({
+      text: '描き切った',
+      style: { fontFamily: 'serif', fontSize: 56, fill: COLOR_WASHI },
+    });
+    label.anchor.set(0.5);
+    label.position.set(LOGICAL_WIDTH / 2, 338);
+    overlay.addChild(this.clearStroke.view, label);
+    overlay.alpha = 0;
+    this.clearOverlay = overlay;
+    this.container.addChild(overlay);
+  }
+
+  /** クリア中: 表示をフェードインし、時間が来たらステージ最初からやり直す */
+  private updateClear(dt: number): void {
+    this.clearTimer -= dt;
+    if (this.clearOverlay) {
+      this.clearOverlay.alpha = Math.min(
+        1,
+        (CLEAR_RESTART_DELAY - this.clearTimer) / CLEAR_FADE_TIME,
+      );
+    }
+    if (this.clearTimer <= 0) {
+      this.destroyClearOverlay();
+      this.cleared = false;
+      this.respawn();
+    }
+  }
+
+  private destroyClearOverlay(): void {
+    if (!this.clearOverlay) return;
+    this.container.removeChild(this.clearOverlay);
+    this.clearStroke?.destroy();
+    this.clearStroke = null;
+    this.clearOverlay.destroy({ children: true });
+    this.clearOverlay = null;
   }
 
   /** 一閃発動: 画面横断の巨大横一文字+画面振動+大量飛沫+重いSE(SPEC 5.6) */
@@ -602,7 +726,7 @@ export class PlayScene implements Scene {
       sprite.position.set(cx + f * 470, feetY - 95);
       sprite.scale.set(-f * s, s);
       sprite.alpha = 0;
-      this.container.addChild(sprite);
+      this.world.addChild(sprite);
       this.slashEffects.push({ sprite, age: 0, sx: -f * s, sy: s });
     }
     this.splatter.emit({
@@ -641,7 +765,7 @@ export class PlayScene implements Scene {
       // 右向き(鏡映)時は回転の符号も反転し、左右で剣筋を対称に揃える
       sprite.rotation = -f * variant.rot;
       sprite.alpha = 0;
-      this.container.addChild(sprite);
+      this.world.addChild(sprite);
       this.slashEffects.push({ sprite, age: 0, sx: -f * s, sy });
     }
 
@@ -700,29 +824,35 @@ export class PlayScene implements Scene {
     }
   }
 
-  private rebuildGroundStroke(): void {
+  /** 全足場の上面に一筆の払いを描く(筆致の実地確認を兼ねる)。かすれ率変更で作り直す */
+  private rebuildPlatformStrokes(): void {
     this.groundScratchiness = tuning.strokeScratchiness;
-    this.groundStroke?.destroy();
-    const geo = buildStroke(
-      [
-        { x: -30, y: GROUND_Y + 10 },
-        { x: 320, y: GROUND_Y + 6 },
-        { x: 640, y: GROUND_Y + 12 },
-        { x: 960, y: GROUND_Y + 5 },
-        { x: LOGICAL_WIDTH + 30, y: GROUND_Y + 9 },
-      ],
-      {
-        seed: GROUND_STROKE_SEED,
-        baseWidth: 22,
+    for (const s of this.groundStrokes) s.destroy();
+    this.groundStrokes = [];
+
+    for (let idx = 0; idx < this.stageData.platforms.length; idx++) {
+      const p = this.stageData.platforms[idx];
+      const x0 = p.x - 20;
+      const x1 = p.x + p.w + 20;
+      // 中間点を約320px間隔で置き、位置由来の決定的なゆらぎを与える
+      const segments = Math.max(2, Math.ceil((x1 - x0) / 320));
+      const points = [];
+      for (let i = 0; i <= segments; i++) {
+        const wobbleY = ((i * 37 + idx * 101) % 9) - 4;
+        points.push({ x: x0 + ((x1 - x0) * i) / segments, y: p.y + 8 + wobbleY });
+      }
+      const geo = buildStroke(points, {
+        seed: GROUND_STROKE_SEED + idx,
+        baseWidth: p.kind === 'ground' ? 22 : 14,
         entry: 'sharp',
         exit: 'harai',
         scratchiness: tuning.strokeScratchiness,
         wobble: 0.5,
-        samples: 96,
-      },
-    );
-    this.groundStroke = new BrushStrokeView(geo);
-    // 地面帯のすぐ上(染みスプライトの下)に差し込む
-    this.container.addChildAt(this.groundStroke.view, 2);
+        samples: Math.round(clamp((x1 - x0) / 13, 32, 512)),
+      });
+      const view = new BrushStrokeView(geo);
+      this.groundStrokes.push(view);
+      this.strokeLayer.addChild(view.view);
+    }
   }
 }

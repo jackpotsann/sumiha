@@ -435,3 +435,31 @@ describe('斬撃の当たり判定(attackHitbox)', () => {
     expect(fsm.attackHitbox(100, 540, 40, 80, t)).toBeNull();
   });
 });
+
+describe('kill(落下死: Phase 2 Step C)', () => {
+  it('どの状態からでも即死し、HPは0になる', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t); // 斬撃中でも
+    fsm.kill();
+    expect(fsm.state).toBe('dead');
+    expect(fsm.hp).toBe(0);
+  });
+
+  it('回避無敵中でも防げない(HPを介さない死)', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ dodgePressed: true }), t);
+    expect(fsm.isDodgeInvuln).toBe(true);
+    fsm.kill();
+    expect(fsm.state).toBe('dead');
+  });
+
+  it('死亡後はresetで全快復活できる', () => {
+    const fsm = new PlayerFsm();
+    fsm.kill();
+    fsm.reset();
+    expect(fsm.state).toBe('idle');
+    expect(fsm.hp).toBe(MAX_HP);
+  });
+});

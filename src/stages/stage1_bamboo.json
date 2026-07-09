@@ -1,0 +1,30 @@
+{
+  "id": "stage1_bamboo",
+  "name": "竹林",
+  "width": 8000,
+  "platforms": [
+    { "x": 0, "y": 620, "w": 8000, "h": 100 },
+    { "x": 1500, "y": 480, "w": 300, "h": 36, "type": "floating" },
+    { "x": 3200, "y": 500, "w": 360, "h": 36, "type": "floating" },
+    { "x": 3680, "y": 400, "w": 300, "h": 36, "type": "floating" },
+    { "x": 5400, "y": 490, "w": 320, "h": 36, "type": "floating" }
+  ],
+  "spawns": [
+    { "x": 1200, "type": "ashigaru", "count": 3 },
+    { "x": 2400, "type": "crow" },
+    { "x": 3000, "type": "ashigaru", "count": 2 },
+    { "x": 4300, "type": "ashigaru", "count": 3 },
+    { "x": 4800, "type": "crow" },
+    { "x": 6200, "type": "ashigaru", "count": 3 },
+    { "x": 6600, "type": "crow" }
+  ],
+  "props": [
+    { "x": 900, "type": "bamboo_cluster", "layer": "mid" },
+    { "x": 2200, "type": "bamboo_cluster", "layer": "mid" },
+    { "x": 3800, "type": "bamboo_cluster", "layer": "mid" },
+    { "x": 4000, "type": "lantern_checkpoint" },
+    { "x": 5200, "type": "bamboo_cluster", "layer": "mid" },
+    { "x": 6800, "type": "bamboo_cluster", "layer": "mid" }
+  ],
+  "triggers": [{ "x": 7800, "type": "stage_clear" }]
+}

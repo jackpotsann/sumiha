@@ -256,6 +256,18 @@ export class PlayerFsm {
   }
 
   /**
+   * 即死(落下死など、HPを介さない死)。無敵状態でも防げない。
+   * 遷移表の「被弾は全状態に割り込む」の死亡版(Phase 2 Step C: 落下死用)。
+   */
+  kill(): void {
+    if (this.state === 'dead') return;
+    this.hp = 0;
+    this.state = 'dead';
+    this.stateTime = 0;
+    this.slashBuffered = false;
+  }
+
+  /**
    * 現在の斬撃の当たり判定(ワールド座標)。有効フレーム外なら null。
    * px,py はプレイヤー矩形の左上、w,h はその大きさ。
    */
