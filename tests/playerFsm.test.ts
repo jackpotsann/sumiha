@@ -263,6 +263,18 @@ describe('遷移表: 回避(SPEC 6.2/6.3、Phase 2)', () => {
     expect(fsm.applyHit(t)).toBe('ignored');
     expect(fsm.invulnRemaining).toBeGreaterThan(0);
   });
+
+  it('無敵の由来を区別できる(回避=isDodgeInvuln、被弾=false)', () => {
+    const t = makeTuning();
+    const dodge = new PlayerFsm();
+    dodge.update(FIXED_DT, input({ dodgePressed: true }), t);
+    expect(dodge.isDodgeInvuln).toBe(true);
+
+    const hurt = new PlayerFsm();
+    hurt.applyHit(t);
+    expect(hurt.invulnRemaining).toBeGreaterThan(0);
+    expect(hurt.isDodgeInvuln).toBe(false);
+  });
 });
 
 describe('空中袈裟斬り(SPEC 6.2 v1.3.1): 空中専用の強い一撃', () => {

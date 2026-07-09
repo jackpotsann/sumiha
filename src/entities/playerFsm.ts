@@ -61,6 +61,7 @@ export class PlayerFsm {
   private airSlashUsed = false;
   private slashBuffered = false;
   private airSlash = false; // 現在の斬撃が空中で出したものか
+  private invulnIsDodge = false; // 現在の無敵が回避由来か(被弾由来と描画を分ける)
 
   /** 被弾後無敵の残り(HUD・点滅表示用に公開) */
   get invulnRemaining(): number {
@@ -70,6 +71,11 @@ export class PlayerFsm {
   /** 現在の斬撃が空中発動か(描画でポーズを切り替えるために公開) */
   get isAirSlash(): boolean {
     return this.airSlash;
+  }
+
+  /** 現在の無敵が回避由来か(描画の差別化用: 回避=半透明、被弾=点滅) */
+  get isDodgeInvuln(): boolean {
+    return this.invulnTimer > 0 && this.invulnIsDodge;
   }
 
   private isSlashing(): boolean {
@@ -168,6 +174,7 @@ export class PlayerFsm {
     this.airSlash = false;
     // 回避無敵(SPEC 6.1: 0.3s)。被弾無敵が残っていれば長い方を採る
     this.invulnTimer = Math.max(this.invulnTimer, t.dodgeInvuln);
+    this.invulnIsDodge = true;
     events.dodgeStarted = true;
   }
 
@@ -197,6 +204,7 @@ export class PlayerFsm {
     }
     this.state = 'hurt';
     this.invulnTimer = t.invulnTime;
+    this.invulnIsDodge = false;
     return 'hurt';
   }
 

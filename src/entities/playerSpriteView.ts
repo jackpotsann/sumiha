@@ -115,7 +115,12 @@ export class PlayerSpriteView {
       this.deadTime += dt;
       this.view.alpha = Math.max(0, 1 - this.deadTime / DEAD_FADE_TIME);
     } else if (fsm.invulnRemaining > 0) {
-      this.view.alpha = Math.sin(this.time * BLINK_FREQ) > 0 ? 1 : 0.35;
+      // 差別化: 回避の無敵=半透明(すり抜けている感)、被弾の無敵=点滅
+      this.view.alpha = fsm.isDodgeInvuln
+        ? 0.6
+        : Math.sin(this.time * BLINK_FREQ) > 0
+          ? 1
+          : 0.35;
     } else {
       this.view.alpha = 1;
     }
