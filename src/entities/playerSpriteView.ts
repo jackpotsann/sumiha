@@ -108,6 +108,14 @@ export class PlayerSpriteView {
     // 待機=呼吸、走り=前傾、回避=深い前傾
     const lean = fsm.state === 'run' ? RUN_LEAN : fsm.state === 'dodge' ? RUN_LEAN * 2.5 : 0;
     this.view.rotation = lean * fsm.facing;
+
+    // 溜め中は小刻みに震える(溜まるほど強く。力が満ちていく表現)
+    if (fsm.state === 'charge') {
+      const tremble = Math.min(2.5, fsm.chargeElapsed * 2);
+      this.sprite.position.set((Math.random() - 0.5) * 2 * tremble, 0);
+    } else {
+      this.sprite.position.set(0, 0);
+    }
     if (fsm.state === 'idle') {
       this.sprite.scale.y *= 1 + Math.sin(this.time * BREATH_FREQ) * BREATH_AMP;
     }

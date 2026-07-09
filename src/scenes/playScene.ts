@@ -166,6 +166,8 @@ export class PlayScene implements Scene {
   private shakeTimer = 0; // 一閃の画面振動の残り秒数
   private issenTick = 0; // 一閃の多段ヒット刻み
   private uiTime = 0; // UIの明滅用経過秒
+  private chargeMoteTimer = 0; // 溜め中に立ち上る墨の粒の間隔
+  private chargeWasFull = false; // 満タン演出を一度だけ出すためのフラグ
   private ashigaruTimer = ASHIGARU_FIRST_SPAWN;
   private crowTimer = CROW_FIRST_SPAWN;
   private groundStroke: BrushStrokeView | null = null;
@@ -321,6 +323,42 @@ export class PlayScene implements Scene {
         count: 2,
         spread: 1.6,
       });
+    }
+
+    // 溜め中: 体の周りから墨の粒が立ち上る(溜まるほど激しく)+満タンの瞬間に弾ける
+    if (this.fsm.state === 'charge') {
+      const ratio = Math.min(1, this.fsm.chargeElapsed / tuning.issenChargeTime);
+      const cx = this.playerCenterX();
+      const feetY = this.player.y + this.player.height;
+      this.chargeMoteTimer -= dt;
+      if (this.chargeMoteTimer <= 0) {
+        this.chargeMoteTimer = 0.1 - 0.06 * ratio;
+        this.splatter.emit({
+          x: cx + (Math.random() - 0.5) * 44,
+          y: feetY - Math.random() * 20,
+          dirX: 0,
+          dirY: -1,
+          speed: 70 + 110 * ratio,
+          count: 1 + Math.round(ratio * 2),
+          spread: 0.7,
+        });
+      }
+      if (ratio >= 1 && !this.chargeWasFull) {
+        this.chargeWasFull = true;
+        // 満タンの合図: 体から放射状に弾ける+軽い音
+        this.splatter.emit({
+          x: cx,
+          y: feetY - 50,
+          dirX: 0,
+          dirY: -0.3,
+          speed: 240,
+          count: 14,
+          spread: 6.3,
+        });
+        playSlashSe(1, { ...tuning, seVolume: tuning.seVolume * 0.6, seBrightness: 2800 });
+      }
+    } else {
+      this.chargeWasFull = false;
     }
 
     // 一閃: 多段ヒット(一定間隔で同じ敵に再ヒット可能にする、SPEC 6.2)
