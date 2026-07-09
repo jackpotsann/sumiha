@@ -57,9 +57,12 @@ export class EnemyView {
     this.view.position.set(e.x, e.y);
 
     const tex = textures?.get(this.pickPose());
-    if (!tex) return; // ロード完了までは出現演出(雫・墨だまり)だけが見える
+    // スケールは基準ポーズで固定する(ポーズごとに画像の高さが違うため、
+    // ポーズ自身の高さで正規化すると武器を掲げた絵ほど体が縮んでしまう)
+    const ref = textures?.get(e.kind === 'ashigaru' ? 'ashigaru-walk' : 'crow-mid');
+    if (!tex || !ref) return; // ロード完了までは出現演出(雫・墨だまり)だけが見える
     if (this.sprite.texture !== tex) this.sprite.texture = tex;
-    const s = VISUAL_HEIGHT[e.kind] / tex.height;
+    const s = VISUAL_HEIGHT[e.kind] / ref.height;
     this.sprite.scale.set(e.facing * BASE_FACING[e.kind] * s, s);
 
     if (e.state === 'spawning') {
