@@ -10,8 +10,9 @@ const STRETCH_TIME = 0.035; // 尾の長さ = 速度 × この秒数(フォー�
 // 採用する粒(public/art/fx/drop-N.png)。丸系のみ — 星型・爆発型は墨に見えず、
 // 尾引き・雫型も不自然、複雑な飛び散りはギザギザ感が過剰のため除外(達也さん判定 2026-07-09)
 const DROP_FILES = [1, 5, 10];
-const TEXTURE_SIZE_RATIO = 2.4; // 粒の半径→スプライト高さの倍率(絵の余白ぶん大きめ)
-const LARGE_STRETCH = 1.35; // 大粒は速度方向に伸ばす(モーションストレッチ、SPEC 5.4)
+const TEXTURE_SIZE_RATIO = 2.4; // 中粒: 半径→スプライト高さの倍率(絵の余白ぶん大きめ)
+const TEXTURE_SIZE_RATIO_LARGE = 1.3; // 大粒: 倍率2.4だと不自然に大きいため控えめに
+const LARGE_STRETCH = 1.25; // 大粒は速度方向に伸ばす(モーションストレッチ、SPEC 5.4)
 
 export class InkSplatterView {
   readonly view = new Container();
@@ -67,7 +68,8 @@ export class InkSplatterView {
       if (sprite.texture !== tex) sprite.texture = tex;
       sprite.visible = true;
       sprite.position.set(p.x, p.y);
-      const scale = (p.radius * TEXTURE_SIZE_RATIO * 2) / tex.height;
+      const ratio = p.size === 'large' ? TEXTURE_SIZE_RATIO_LARGE : TEXTURE_SIZE_RATIO;
+      const scale = (p.radius * ratio * 2) / tex.height;
       if (p.size === 'large') {
         // 大粒は飛ぶ向きに回転+伸び(尾を引く勢い)
         sprite.rotation = Math.atan2(p.vy, p.vx);
