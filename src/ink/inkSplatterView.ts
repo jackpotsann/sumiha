@@ -7,8 +7,9 @@ import { COLOR_SUMI_DARK } from '../core/constants';
 import type { SplatterParticle } from './inkSplatter';
 
 const STRETCH_TIME = 0.035; // 尾の長さ = 速度 × この秒数(フォールバック描画用)
-// 採用する粒(public/art/fx/drop-N.png)。星型・爆発型(2,6,7,11)は墨に見えないため除外
-const DROP_FILES = [0, 1, 3, 4, 5, 8, 9, 10];
+// 採用する粒(public/art/fx/drop-N.png)。丸系のみ — 星型・爆発型は墨に見えず、
+// 尾引き・雫型も不自然、複雑な飛び散りはギザギザ感が過剰のため除外(達也さん判定 2026-07-09)
+const DROP_FILES = [1, 5, 10];
 const TEXTURE_SIZE_RATIO = 2.4; // 粒の半径→スプライト高さの倍率(絵の余白ぶん大きめ)
 const LARGE_STRETCH = 1.35; // 大粒は速度方向に伸ばす(モーションストレッチ、SPEC 5.4)
 
