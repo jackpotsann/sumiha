@@ -10,8 +10,8 @@ const STRETCH_TIME = 0.035; // 尾の長さ = 速度 × この秒数(フォー�
 // 採用する粒(public/art/fx/drop-N.png)。丸系のみ — 星型・爆発型は墨に見えず、
 // 尾引き・雫型も不自然、複雑な飛び散りはギザギザ感が過剰のため除外(達也さん判定 2026-07-09)
 const DROP_FILES = [1, 5, 10];
-const TEXTURE_SIZE_RATIO = 2.4; // 中粒: 半径→スプライト高さの倍率(絵の余白ぶん大きめ)
-const TEXTURE_SIZE_RATIO_LARGE = 1.3; // 大粒: 倍率2.4だと不自然に大きいため控えめに
+const TEXTURE_SIZE_RATIO = 1.6; // 中粒: 半径→スプライト高さの倍率(こまかく見せる)
+const TEXTURE_SIZE_RATIO_LARGE = 1.1; // 大粒: 大きいと不自然なため控えめに
 const LARGE_STRETCH = 1.25; // 大粒は速度方向に伸ばす(モーションストレッチ、SPEC 5.4)
 
 export class InkSplatterView {
