@@ -223,12 +223,25 @@ export class PlayScene implements Scene {
       dt,
       {
         slashPressed: raw.slashPressed,
+        dodgePressed: raw.dodgePressed,
         moveX: raw.moveX,
         onGround: this.player.onGround,
       },
       tuning,
     );
     if (events.slashStarted !== 0) this.onSlashStarted(events.slashStarted);
+    if (events.dodgeStarted) {
+      // 回避開始の墨煙(後方へ弾ける、SPEC 6.2)
+      this.splatter.emit({
+        x: this.playerCenterX() - this.fsm.facing * 16,
+        y: this.player.y + this.player.height - 10,
+        dirX: -this.fsm.facing,
+        dirY: -0.4,
+        speed: 130,
+        count: 8,
+        spread: 1.8,
+      });
+    }
 
     // 死亡中: 塵になって崩れながら消え、演出後に自動リスタート(Phase 1。残機制はPhase 2)
     if (this.fsm.state === 'dead') {
@@ -255,6 +268,7 @@ export class PlayScene implements Scene {
       jumpPressed: this.fsm.blocksJump() ? false : raw.jumpPressed,
       jumpHeld: raw.jumpHeld, // 可変ジャンプのカット誤発火を防ぐため保持は素通し
       slashPressed: raw.slashPressed,
+      dodgePressed: false, // 回避はFSM側で処理済み(物理層は使わない)
     };
 
     const fallSpeed = this.player.vy; // 着地判定用に更新前の落下速度を控える
@@ -274,6 +288,24 @@ export class PlayScene implements Scene {
       });
     }
     this.wasOnGround = this.player.onGround;
+
+    // 回避: 前方へステップし、足元に墨煙を点々と残す(SPEC 6.2)
+    if (this.fsm.state === 'dodge') {
+      this.player.x = clamp(
+        this.player.x + this.fsm.facing * tuning.dodgeSpeed * dt,
+        0,
+        LOGICAL_WIDTH - this.player.width,
+      );
+      this.splatter.emit({
+        x: this.playerCenterX() - this.fsm.facing * 14,
+        y: this.player.y + this.player.height - 6,
+        dirX: -this.fsm.facing,
+        dirY: -0.5,
+        speed: 80,
+        count: 2,
+        spread: 1.6,
+      });
+    }
 
     this.updateEnemies(dt);
     this.updateCombat();

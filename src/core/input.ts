@@ -9,6 +9,7 @@ export interface InputSnapshot {
   jumpPressed: boolean; // このロジックフレームで押された(エッジ)
   jumpHeld: boolean; // 押しっぱなし
   slashPressed: boolean; // 斬撃(SPEC 6.2: J / ボタン②)。長押し溜めはPhase 2
+  dodgePressed: boolean; // 回避(SPEC 6.2: Shift / ボタン③フリック)
 }
 
 export interface InputSource {
@@ -21,12 +22,14 @@ const KEYS_LEFT = ['ArrowLeft', 'KeyA'];
 const KEYS_RIGHT = ['ArrowRight', 'KeyD'];
 const KEYS_JUMP = ['Space'];
 const KEYS_SLASH = ['KeyJ'];
+const KEYS_DODGE = ['ShiftLeft', 'ShiftRight'];
 
 // DOMイベントに依存しない純ロジック部。テストは handleKeyDown/Up を直接叩く。
 export class KeyboardState implements InputSource {
   private down = new Set<string>();
   private jumpPressedEdge = false;
   private slashPressedEdge = false;
+  private dodgePressedEdge = false;
   /** キーボードが一度でも使われたか(タッチUI自動非表示の判定用、SPEC 4) */
   used = false;
 
@@ -36,6 +39,7 @@ export class KeyboardState implements InputSource {
     this.down.add(code);
     if (KEYS_JUMP.includes(code)) this.jumpPressedEdge = true;
     if (KEYS_SLASH.includes(code)) this.slashPressedEdge = true;
+    if (KEYS_DODGE.includes(code)) this.dodgePressedEdge = true;
   }
 
   handleKeyUp(code: string): void {
@@ -51,17 +55,27 @@ export class KeyboardState implements InputSource {
       jumpPressed: this.jumpPressedEdge,
       jumpHeld: KEYS_JUMP.some((c) => this.down.has(c)),
       slashPressed: this.slashPressedEdge,
+      dodgePressed: this.dodgePressedEdge,
     };
   }
 
   endFrame(): void {
     this.jumpPressedEdge = false;
     this.slashPressedEdge = false;
+    this.dodgePressedEdge = false;
   }
 }
 
 // ゲーム操作キーのブラウザ既定動作(スクロール等)を止める対象
-const GAME_KEYS = [...KEYS_LEFT, ...KEYS_RIGHT, ...KEYS_JUMP, ...KEYS_SLASH, 'ArrowUp', 'ArrowDown'];
+const GAME_KEYS = [
+  ...KEYS_LEFT,
+  ...KEYS_RIGHT,
+  ...KEYS_JUMP,
+  ...KEYS_SLASH,
+  ...KEYS_DODGE,
+  'ArrowUp',
+  'ArrowDown',
+];
 
 /** DOMイベントを KeyboardState に接続する(描画層から呼ぶ) */
 export function attachKeyboard(target: Window, state: KeyboardState): void {

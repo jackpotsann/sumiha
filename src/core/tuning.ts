@@ -13,6 +13,10 @@ export interface Tuning {
   splatterSpeed: number; // 飛沫の基準初速 px/s
   splatterGravity: number; // 飛沫にかかる重力 px/s^2(プレイヤー重力とは別)
   strokeScratchiness: number; // 筆致のかすれ率 0-1
+  // --- 回避(Phase 2、SPEC 6.1/6.2)---
+  dodgeSpeed: number; // px/s 前方ステップの速度
+  dodgeDuration: number; // s ステップの長さ
+  dodgeInvuln: number; // s 回避開始からの無敵
   // --- 戦闘(Phase 1、SPEC 6.1/6.3)---
   slash1Duration: number; // s 斬撃1段(縦)の振り時間
   slash2Duration: number; // s 斬撃2段(横)の振り時間
@@ -37,6 +41,9 @@ export const tuning: Tuning = {
   splatterSpeed: 420,
   splatterGravity: 1500, // Phase 1実機調整で確定(2026-07-08)
   strokeScratchiness: 0.35,
+  dodgeSpeed: 520, // SPEC 6.1初期値
+  dodgeDuration: 0.18,
+  dodgeInvuln: 0.3,
   slash1Duration: 0.18, // Phase 1.5実機調整で確定(2026-07-09): 1・2段は0.18、3段は0.22
   slash2Duration: 0.18,
   slash3Duration: 0.22,
@@ -81,6 +88,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { key: 'splatterSpeed', label: '飛沫の初速 (px/s)', min: 100, max: 1200, step: 20 },
   { key: 'splatterGravity', label: '飛沫の重力 (px/s²)', min: 300, max: 4000, step: 50 },
   { key: 'strokeScratchiness', label: '筆のかすれ率', min: 0, max: 1, step: 0.05 },
+  { key: 'dodgeSpeed', label: '回避速度 (px/s)', min: 200, max: 900, step: 10 },
+  { key: 'dodgeDuration', label: '回避時間 (s)', min: 0.1, max: 0.4, step: 0.01 },
+  { key: 'dodgeInvuln', label: '回避無敵 (s)', min: 0, max: 0.6, step: 0.05 },
   { key: 'slash1Duration', label: '斬撃1 振り時間 (s)', min: 0.1, max: 0.6, step: 0.02 },
   { key: 'slash2Duration', label: '斬撃2 振り時間 (s)', min: 0.1, max: 0.6, step: 0.02 },
   { key: 'slash3Duration', label: '斬撃3 振り時間 (s)', min: 0.2, max: 0.8, step: 0.02 },

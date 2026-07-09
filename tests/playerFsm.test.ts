@@ -13,7 +13,7 @@ function makeTuning(): Tuning {
 }
 
 function input(over: Partial<FsmInput> = {}): FsmInput {
-  return { slashPressed: false, moveX: 0, onGround: true, ...over };
+  return { slashPressed: false, dodgePressed: false, moveX: 0, onGround: true, ...over };
 }
 
 /** 指定秒数ぶん更新して時間を進める */
@@ -194,6 +194,74 @@ describe('遷移表: 被弾(のけぞり0.3s→無敵0.8s)・死亡', () => {
     const ev = fsm.update(FIXED_DT, input({ slashPressed: true }), t);
     expect(ev.slashStarted).toBe(0);
     expect(fsm.state).toBe('dead');
+  });
+});
+
+describe('遷移表: 回避(SPEC 6.2/6.3、Phase 2)', () => {
+  it('待機/移動から回避に入り、時間経過で待機に戻る', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    const ev = fsm.update(FIXED_DT, input({ dodgePressed: true }), t);
+    expect(fsm.state).toBe('dodge');
+    expect(ev.dodgeStarted).toBe(true);
+    expect(fsm.blocksMovement()).toBe(true);
+    expect(fsm.blocksJump()).toBe(true);
+    advance(fsm, t, t.dodgeDuration + FIXED_DT);
+    expect(fsm.state).toBe('idle');
+  });
+
+  it('空中では回避できない(遷移表: 空中→回避❌)', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ onGround: false }), t);
+    const ev = fsm.update(FIXED_DT, input({ onGround: false, dodgePressed: true }), t);
+    expect(ev.dodgeStarted).toBe(false);
+    expect(fsm.state).toBe('air');
+  });
+
+  it('斬撃1・2は回避でキャンセルできる(遷移表 ✅)', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(fsm.state).toBe('slash1');
+    fsm.update(FIXED_DT, input({ dodgePressed: true }), t);
+    expect(fsm.state).toBe('dodge');
+  });
+
+  it('斬撃3(払い)は回避でキャンセルできない(遷移表 ❌)', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    advance(fsm, t, t.slash1Duration);
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    advance(fsm, t, t.slash2Duration);
+    expect(fsm.state).toBe('slash3');
+    fsm.update(FIXED_DT, input({ dodgePressed: true }), t);
+    expect(fsm.state).toBe('slash3');
+  });
+
+  it('回避→斬撃は終わり際0.1sから派生できる(遷移表)', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ dodgePressed: true }), t);
+    // 出始めは斬撃を受け付けない
+    const early = fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(early.slashStarted).toBe(0);
+    expect(fsm.state).toBe('dodge');
+    // 終わり際(残り0.1s以内)は斬撃に派生できる
+    advance(fsm, t, t.dodgeDuration - 0.1);
+    const late = fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(late.slashStarted).toBe(1);
+    expect(fsm.state).toBe('slash1');
+  });
+
+  it('回避開始から無敵(SPEC 6.1: 0.3s)', () => {
+    const t = makeTuning();
+    const fsm = new PlayerFsm();
+    fsm.update(FIXED_DT, input({ dodgePressed: true }), t);
+    expect(fsm.applyHit(t)).toBe('ignored');
+    expect(fsm.invulnRemaining).toBeGreaterThan(0);
   });
 });
 

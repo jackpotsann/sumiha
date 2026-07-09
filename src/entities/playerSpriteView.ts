@@ -35,6 +35,7 @@ const POSE_BY_STATE: Record<PlayerState, PoseName> = {
   slash1: 'raise', // 縦: 振りかぶり
   slash2: 'spin', // 横: 回転構え
   slash3: 'finish', // 払い: 水平に振り抜いた決め(sweepは「地面を切っている」ように見えるため差し替え)
+  dodge: 'run', // 回避: 走りポーズを深い前傾で使う(専用ポーズは必要なら後日生成)
   hurt: 'hurt',
   dead: 'hurt',
 };
@@ -102,8 +103,9 @@ export class PlayerSpriteView {
       this.sprite.scale.set(fsm.facing * BASE_FACING[pose] * scale, scale);
     }
 
-    // 待機=呼吸、走り=前傾(補間の弾みはPhase 1.5後半でパーツ化と合わせて拡張)
-    this.view.rotation = fsm.state === 'run' ? RUN_LEAN * fsm.facing : 0;
+    // 待機=呼吸、走り=前傾、回避=深い前傾
+    const lean = fsm.state === 'run' ? RUN_LEAN : fsm.state === 'dodge' ? RUN_LEAN * 2.5 : 0;
+    this.view.rotation = lean * fsm.facing;
     if (fsm.state === 'idle') {
       this.sprite.scale.y *= 1 + Math.sin(this.time * BREATH_FREQ) * BREATH_AMP;
     }

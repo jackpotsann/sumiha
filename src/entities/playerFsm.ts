@@ -12,6 +12,7 @@ export type PlayerState =
   | 'slash1'
   | 'slash2'
   | 'slash3'
+  | 'dodge'
   | 'hurt'
   | 'dead';
 
@@ -19,6 +20,7 @@ export type Facing = -1 | 1;
 
 export interface FsmInput {
   slashPressed: boolean;
+  dodgePressed: boolean;
   moveX: -1 | 0 | 1;
   onGround: boolean;
 }
@@ -26,7 +28,12 @@ export interface FsmInput {
 export interface FsmEvents {
   /** このフレームで斬撃が始まった段(0=なし) */
   slashStarted: 0 | 1 | 2 | 3;
+  /** このフレームで回避が始まった(墨煙エフェクト用) */
+  dodgeStarted: boolean;
 }
+
+// 遷移表(SPEC 6.3): 回避→斬撃は「終わり際0.1sから」
+const DODGE_ATTACK_WINDOW = 0.1;
 
 export type HitResult = 'ignored' | 'hurt' | 'dead';
 
@@ -69,15 +76,17 @@ export class PlayerFsm {
     return this.state === 'slash1' || this.state === 'slash2' || this.state === 'slash3';
   }
 
-  /** 地上斬撃・被弾・死亡中は移動をロックする(SPEC 6.3: 振り切る)。空中斬撃は空中制御を残す */
+  /** 地上斬撃・回避・被弾・死亡中は移動をロックする(SPEC 6.3)。空中斬撃は空中制御を残す */
   blocksMovement(): boolean {
     if (this.isSlashing()) return !this.airSlash;
-    return this.state === 'hurt' || this.state === 'dead';
+    return this.state === 'dodge' || this.state === 'hurt' || this.state === 'dead';
   }
 
-  /** 遷移表: 斬撃1〜3・被弾・死亡からジャンプへは遷移できない */
+  /** 遷移表: 斬撃1〜3・回避・被弾・死亡からジャンプへは遷移できない */
   blocksJump(): boolean {
-    return this.isSlashing() || this.state === 'hurt' || this.state === 'dead';
+    return (
+      this.isSlashing() || this.state === 'dodge' || this.state === 'hurt' || this.state === 'dead'
+    );
   }
 
   /**
@@ -85,7 +94,7 @@ export class PlayerFsm {
    * 物理(Player)の更新前に呼び、blocksMovement/blocksJump で入力を絞る。
    */
   update(dt: number, input: FsmInput, t: Tuning): FsmEvents {
-    const events: FsmEvents = { slashStarted: 0 };
+    const events: FsmEvents = { slashStarted: 0, dodgeStarted: false };
     this.stateTime += dt;
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     if (input.onGround) this.airSlashUsed = false;
@@ -99,6 +108,11 @@ export class PlayerFsm {
       case 'idle':
       case 'run':
       case 'air': {
+        // 回避は高優先(SPEC 6.3)。ただし空中回避はPhase 3で検討(空中❌)
+        if (input.dodgePressed && input.onGround) {
+          this.startDodge(t, events);
+          break;
+        }
         if (input.slashPressed && this.tryStartSlash(input.onGround, events)) break;
         // 非行動状態は物理の実態から導出する
         this.state = input.onGround ? (input.moveX !== 0 ? 'run' : 'idle') : 'air';
@@ -106,6 +120,11 @@ export class PlayerFsm {
       }
       case 'slash1':
       case 'slash2': {
+        // 遷移表: 斬撃1・2は回避でキャンセルできる(空中斬撃は不可)
+        if (input.dodgePressed && !this.airSlash && input.onGround) {
+          this.startDodge(t, events);
+          break;
+        }
         // 次段の先行入力(遷移表: 斬撃1→斬撃2、斬撃2→斬撃3 ✅)。空中は1段のみ
         if (input.slashPressed && !this.airSlash) this.slashBuffered = true;
         const dur = this.state === 'slash1' ? t.slash1Duration : t.slash2Duration;
@@ -123,12 +142,33 @@ export class PlayerFsm {
         if (this.stateTime >= t.slash3Duration + t.slash3Recovery) this.toNeutral(input);
         break;
       }
+      case 'dodge': {
+        // 遷移表: 回避→斬撃は終わり際0.1sから。他の割り込みは不可
+        if (input.slashPressed && this.stateTime >= t.dodgeDuration - DODGE_ATTACK_WINDOW) {
+          this.airSlash = false;
+          this.startSlash(1, events);
+          break;
+        }
+        if (this.stateTime >= t.dodgeDuration) this.toNeutral(input);
+        break;
+      }
       case 'hurt': {
         if (this.stateTime >= t.hurtStun) this.toNeutral(input);
         break;
       }
     }
     return events;
+  }
+
+  /** 回避開始(SPEC 6.2: 前方ステップ+無敵)。移動は描画層がfacing方向に適用する */
+  private startDodge(t: Tuning, events: FsmEvents): void {
+    this.state = 'dodge';
+    this.stateTime = 0;
+    this.slashBuffered = false;
+    this.airSlash = false;
+    // 回避無敵(SPEC 6.1: 0.3s)。被弾無敵が残っていれば長い方を採る
+    this.invulnTimer = Math.max(this.invulnTimer, t.dodgeInvuln);
+    events.dodgeStarted = true;
   }
 
   /** 復活(Phase 1: 死亡後の自動リスタート用。残機制はPhase 2で実装) */
