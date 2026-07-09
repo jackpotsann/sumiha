@@ -7,7 +7,8 @@ import { COLOR_SUMI_DARK } from '../core/constants';
 import type { SplatterParticle } from './inkSplatter';
 
 const STRETCH_TIME = 0.035; // 尾の長さ = 速度 × この秒数(フォールバック描画用)
-const DROP_COUNT = 12; // public/art/fx/drop-0..11.png
+// 採用する粒(public/art/fx/drop-N.png)。星型・爆発型(2,6,7,11)は墨に見えないため除外
+const DROP_FILES = [0, 1, 3, 4, 5, 8, 9, 10];
 const TEXTURE_SIZE_RATIO = 2.4; // 粒の半径→スプライト高さの倍率(絵の余白ぶん大きめ)
 const LARGE_STRETCH = 1.35; // 大粒は速度方向に伸ばす(モーションストレッチ、SPEC 5.4)
 
@@ -26,9 +27,7 @@ export class InkSplatterView {
   private async load(): Promise<void> {
     const base = import.meta.env.BASE_URL;
     const textures = await Promise.all(
-      Array.from({ length: DROP_COUNT }, (_, i) =>
-        Assets.load<Texture>(`${base}art/fx/drop-${i}.png`),
-      ),
+      DROP_FILES.map((i) => Assets.load<Texture>(`${base}art/fx/drop-${i}.png`)),
     );
     if (!this.destroyed) this.textures = textures;
   }
