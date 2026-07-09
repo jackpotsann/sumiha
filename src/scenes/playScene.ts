@@ -47,6 +47,9 @@ const CROW_FIRST_SPAWN = 4;
 const SPAWN_DISTANCE = 420; // プレイヤーからの出現距離
 const CROW_TRAIL_INTERVAL = 0.12; // 飛行軌跡の飛沫間隔(SPEC 5.7)
 
+// 撃破時の飛沫量スケール(敵の強さに応じて派手に)。新しい敵はここに追加する
+const DEATH_SPLATTER_SCALE: Record<EnemyKind, number> = { ashigaru: 1.2, crow: 0.8 };
+
 // 死亡→自動リスタート(Phase 1簡易版)。残機制・書き損じ演出はPhase 2(SPEC 6.5)
 const RESPAWN_DELAY = 1.6; // 死亡演出を見せてから復活するまでの秒数
 const PLAYER_START_X = 200;
@@ -371,7 +374,7 @@ export class PlayScene implements Scene {
           dirX: dir,
           dirY: -0.5,
           speed: tuning.splatterSpeed * (died ? 1.4 : 0.8),
-          count: Math.round(tuning.splatterCount * (died ? 1.6 : 0.7)),
+          count: Math.round(tuning.splatterCount * (died ? 1.6 * DEATH_SPLATTER_SCALE[e.kind] : 0.7)),
           spread: died ? 5 : 1.6,
         });
         // 地上の敵は足元に大きな染みを残す(SPEC 5.5: 撃破)
