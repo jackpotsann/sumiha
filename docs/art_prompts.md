@@ -81,3 +81,6 @@ background. No photorealistic shading, no digital gradients.
 | trail-v/h/arc-01 | 斬撃軌跡3種(縦/横/払い) | 2026-07-09 | assets/art/raw/trail-*.png | 軌跡のみプロンプト(キャラ・背景なし、払いの筆致) | **採用**。ゲーム内の斬撃エフェクトに使用 |
 | fx-droplets-01 | 飛沫の粒12種シート | 2026-07-09 | assets/art/raw/fx-droplets-01.png | 粒の格子プロンプト(尾引き滴/丸滴/弾け飛沫) | **採用**。drop-0〜11に分割済み(パーティクル組み込みは未) |
 | player-05〜08 | 空中斬りシート/空中斬り予備/払いの決め(突き)×2 | 2026-07-09 | assets/art/raw/player-05〜08*.png | 空中袈裟懸け・水平振り抜きの単体ポーズ | **05右半分=airslash・07=finish採用**。06/08は予備 |
+| trail-*-02 | 斬撃軌跡 第2弾(縦/円弧/横一文字) | 2026-07-09 | assets/art/raw/trail-*-02.png | 起筆・抜きの位置を明示した改良プロンプト | **採用**。第1弾とランダムプール |
+| enemy-ashigaru-01 | 墨足軽4ポーズ(立ち/歩き/振りかぶり/斬りかかり) | 2026-07-09 | assets/art/raw/enemy-ashigaru-01.png | 怪物設定プロンプト(闇落ち・白抜きの虚ろな目・墨の糸) | **採用**。raise/slashはPhase 2の攻撃AI用 |
+| enemy-crow-01 | 飛墨3ポーズ(翼上/翼下/急降下) | 2026-07-09 | assets/art/raw/enemy-crow-01.png | カラス3ポーズプロンプト(払いの翼・白抜きの目) | **採用**。羽ばたきは2コマ交互 |
