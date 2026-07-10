@@ -27,6 +27,7 @@ async function tryLoad(url: string): Promise<Texture | null> {
 interface LanternNode {
   body: Container; // 仮表示Graphicsまたは画像スプライトの親
   glow: Container; // 琥珀の点灯(アルファを毎フレーム更新)
+  lit: Sprite | null; // 点灯差分画像(D-5)。消灯画像に重ね、接近でクロスフェード
   worldX: number;
 }
 
@@ -61,10 +62,11 @@ export class TerrainView {
 
   private async load(): Promise<void> {
     const base = import.meta.env.BASE_URL;
-    const [ground, float, lantern] = await Promise.all([
+    const [ground, float, lantern, lanternLit] = await Promise.all([
       tryLoad(`${base}art/stage/ground-strip.png`),
       tryLoad(`${base}art/stage/platform-float.png`),
       tryLoad(`${base}art/stage/lantern.png`),
+      tryLoad(`${base}art/stage/lantern-lit.png`),
     ]);
     if (this.destroyed) return;
 
@@ -95,6 +97,15 @@ export class TerrainView {
         const sc = LANTERN_HEIGHT / lantern.height;
         s.scale.set(sc);
         node.body.addChild(s);
+        // 点灯差分は消灯画像に重ね、接近でアルファを上げる(消灯画像がある時のみ)
+        if (lanternLit) {
+          const lit = new Sprite(lanternLit);
+          lit.anchor.set(0.5, 1);
+          lit.scale.set(LANTERN_HEIGHT / lanternLit.height);
+          lit.alpha = 0;
+          node.body.addChild(lit);
+          node.lit = lit;
+        }
       }
     }
   }
@@ -122,7 +133,7 @@ export class TerrainView {
 
       root.addChild(glow, body);
       this.lanternLayer.addChild(root);
-      this.lanterns.push({ body, glow, worldX: prop.x });
+      this.lanterns.push({ body, glow, lit: null, worldX: prop.x });
     }
   }
 
@@ -143,7 +154,9 @@ export class TerrainView {
   /** プレイヤーの接近で灯籠を琥珀に点灯させる(毎フレーム) */
   sync(playerX: number): void {
     for (const node of this.lanterns) {
-      node.glow.alpha = lanternGlowIntensity(playerX, node.worldX);
+      const glow = lanternGlowIntensity(playerX, node.worldX);
+      node.glow.alpha = glow;
+      if (node.lit) node.lit.alpha = glow; // 消灯→点灯画像のクロスフェード
     }
   }
 
