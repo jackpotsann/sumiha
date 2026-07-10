@@ -7,8 +7,11 @@ import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../core/constants';
 import {
   PARALLAX_FAR,
   PARALLAX_MID,
+  PARALLAX_MIST,
+  PARALLAX_SKY,
   decoFlipX,
   decoVariantIndex,
+  evenSpotXs,
   layerShiftX,
   midPropLayerX,
 } from './parallax';
@@ -29,7 +32,11 @@ const MID_ROOT_SINK = 10; // 根元を地面上面より少し下げて接地感
 const DECO_CANDIDATES: ReadonlyArray<{ file: string; heightRatio: number }> = [
   { file: 'bamboo-mid-0.png', heightRatio: 0.5 },
   { file: 'bamboo-mid-1.png', heightRatio: 0.5 },
-  // deco-thicket-0/1 は竹が画像上端で切れていて不格好なため除外(D-6a改で再生成待ち)
+  // 上端が切れた竹は heightRatio>1 の「竹林の壁」として使い、切れ目を画面外に追いやる
+  // (生成AIが竹全体を画角に収められない癖への対策。達也さん了承 2026-07-10)
+  { file: 'bamboo-tall-0.png', heightRatio: 1.08 },
+  { file: 'deco-thicket-0.png', heightRatio: 1.05 },
+  { file: 'deco-thicket-1.png', heightRatio: 1.05 },
   { file: 'deco-rock-0.png', heightRatio: 0.22 },
   { file: 'deco-pagoda-0.png', heightRatio: 0.32 },
   { file: 'deco-pagoda-1.png', heightRatio: 0.38 },
@@ -37,6 +44,29 @@ const DECO_CANDIDATES: ReadonlyArray<{ file: string; heightRatio: number }> = [
   { file: 'deco-fall-1.png', heightRatio: 0.6 },
   { file: 'deco-fall-2.png', heightRatio: 0.6 },
 ];
+
+// 空の雲(D-7)と霧の帯(D-6d改)。どちらもスクロールが遅い層なので、ワールド座標では
+// なく「レイヤー座標」(可視範囲 = ステージ幅×係数 + 画面幅)に等間隔で置く
+const SKY_CANDIDATES: readonly string[] = ['cloud-sky-0.png', 'cloud-sky-1.png', 'cloud-sky-2.png'];
+const MIST_CANDIDATES: readonly string[] = [
+  'mist-0.png',
+  'mist-1.png',
+  'mist-2.png',
+  'mist-3.png',
+  'mist-4.png',
+  'mist-5.png',
+];
+const SKY_INTERVAL = 640; // 雲同士のレイヤー座標間隔
+const SKY_HEIGHT_RATIO = 0.13; // 雲1つの表示高さ(画面比)
+const SKY_ALPHA = 0.5;
+const SKY_Y_BASE = 80; // 雲の中心Yの基準(山の上端より上の空域)
+const SKY_Y_STEP = 42; // 位置ハッシュで3段に散らす
+const MIST_INTERVAL = 760;
+const MIST_WIDTH = 1000; // 霧の帯1枚の表示幅
+const MIST_MAX_HEIGHT = 340; // 縦に大きい原本の暴れを抑える上限
+const MIST_ALPHA = 0.5;
+const MIST_Y_BASE = 455; // 山の裾(遠景タイル下端)と地面の間
+const MIST_Y_STEP = 38;
 
 /** 画像が無ければnull(未生成でもゲームは動かす。生成依頼は art_prompts.md 参照) */
 async function tryLoad(url: string): Promise<Texture | null> {
@@ -49,6 +79,8 @@ async function tryLoad(url: string): Promise<Texture | null> {
 
 export class ParallaxView {
   readonly view = new Container();
+  private readonly skyLayer = new Container(); // 最奥: 空の雲
+  private readonly mistLayer = new Container(); // 遠景と中景の間: 霧の帯
   private readonly midLayer = new Container();
   private farTile: TilingSprite | null = null;
   private destroyed = false;
@@ -59,11 +91,23 @@ export class ParallaxView {
 
   private async load(stage: StageData): Promise<void> {
     const base = import.meta.env.BASE_URL;
-    const [far, ...decoTextures] = await Promise.all([
+    const [far, skyTextures, mistTextures, decoTextures] = await Promise.all([
       tryLoad(`${base}art/stage/bg-far.png`),
-      ...DECO_CANDIDATES.map((c) => tryLoad(`${base}art/stage/${c.file}`)),
+      Promise.all(SKY_CANDIDATES.map((f) => tryLoad(`${base}art/stage/${f}`))),
+      Promise.all(MIST_CANDIDATES.map((f) => tryLoad(`${base}art/stage/${f}`))),
+      Promise.all(DECO_CANDIDATES.map((c) => tryLoad(`${base}art/stage/${c.file}`))),
     ]);
     if (this.destroyed) return;
+
+    // 空の雲(最奥なので山より先に追加)
+    this.buildSpotSprites(this.skyLayer, skyTextures, stage.width, PARALLAX_SKY, {
+      interval: SKY_INTERVAL,
+      alpha: SKY_ALPHA,
+      yBase: SKY_Y_BASE,
+      yStep: SKY_Y_STEP,
+      scaleOf: (tex) => (LOGICAL_HEIGHT * SKY_HEIGHT_RATIO) / tex.height,
+    });
+    this.view.addChild(this.skyLayer);
 
     if (far) {
       const height = LOGICAL_HEIGHT * FAR_HEIGHT_RATIO;
@@ -74,6 +118,16 @@ export class ParallaxView {
       this.farTile.position.y = LOGICAL_HEIGHT * FAR_TOP_RATIO;
       this.view.addChild(this.farTile);
     }
+
+    // 霧の帯(山の裾と中景の間に漂わせる)
+    this.buildSpotSprites(this.mistLayer, mistTextures, stage.width, PARALLAX_MIST, {
+      interval: MIST_INTERVAL,
+      alpha: MIST_ALPHA,
+      yBase: MIST_Y_BASE,
+      yStep: MIST_Y_STEP,
+      scaleOf: (tex) => Math.min(MIST_WIDTH / tex.width, MIST_MAX_HEIGHT / tex.height),
+    });
+    this.view.addChild(this.mistLayer);
 
     // 読み込めた画像だけでプールを作る(未生成分は自然に抜ける)
     const pool = decoTextures
@@ -98,9 +152,45 @@ export class ParallaxView {
     this.view.addChild(this.midLayer);
   }
 
+  /**
+   * 雲・霧のように「ステージ全域へ等間隔・ランダム見た目で散らす」層を組み立てる。
+   * スクロールが遅い層はワールド座標だと画面上で潰れるため、レイヤー座標
+   * (可視範囲 = ステージ幅×係数 + 画面幅)に直接置く。
+   */
+  private buildSpotSprites(
+    layer: Container,
+    textures: ReadonlyArray<Texture | null>,
+    stageWidth: number,
+    factor: number,
+    opt: {
+      interval: number;
+      alpha: number;
+      yBase: number;
+      yStep: number;
+      scaleOf: (tex: Texture) => number;
+    },
+  ): void {
+    const pool = textures.filter((t): t is Texture => t !== null);
+    if (pool.length === 0) return; // 未生成なら層ごと非表示(従来の見た目のまま)
+    const span = stageWidth * factor + LOGICAL_WIDTH;
+    for (const x of evenSpotXs(span, opt.interval, opt.interval / 2)) {
+      const tex = pool[decoVariantIndex(x, pool.length)];
+      const s = new Sprite(tex);
+      s.anchor.set(0.5);
+      const sc = opt.scaleOf(tex);
+      s.scale.set(decoFlipX(x) ? -sc : sc, sc);
+      // 高さは位置ハッシュで3段に散らして反復感を消す
+      s.position.set(x, opt.yBase + opt.yStep * decoVariantIndex(x + 17, 3));
+      s.alpha = opt.alpha;
+      layer.addChild(s);
+    }
+  }
+
   /** カメラ位置に応じて各層をずらす(毎フレーム) */
   sync(cameraX: number): void {
+    this.skyLayer.x = layerShiftX(cameraX, PARALLAX_SKY);
     if (this.farTile) this.farTile.tilePosition.x = layerShiftX(cameraX, PARALLAX_FAR);
+    this.mistLayer.x = layerShiftX(cameraX, PARALLAX_MIST);
     this.midLayer.x = layerShiftX(cameraX, PARALLAX_MID);
   }
 

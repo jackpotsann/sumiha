@@ -1,6 +1,7 @@
 // 地形と灯籠の見た目(Phase 2 Step D)。当たり判定は stageData.platforms(ロジック側)が
-// 唯一の正で、ここは描画のみ。Gemini製画像(docs/art_prompts.md D-3〜D-5)があれば画像、
-// 未配置の間は従来の仮表示(濃墨の帯・板+簡易灯籠)で動く。
+// 唯一の正で、ここは描画のみ。地形はGemini製画像のみで描く(docs/art_prompts.md D-3〜D-4)。
+// コード描画の矩形フォールバックは「ブロック状で不自然」(達也さん判定 2026-07-10)のため
+// 廃止し、画像が未配置の種類は何も描かない。
 // 灯籠の点灯(琥珀)は差し色演出なのでコード側で重ねる(SPEC 5.2)。
 import { Assets, Container, Graphics, Sprite, Texture, TilingSprite } from 'pixi.js';
 import { COLOR_KOHAKU, COLOR_SUMI_DARK, COLOR_WASHI, LOGICAL_HEIGHT } from '../core/constants';
@@ -62,31 +63,15 @@ interface LanternNode {
 
 export class TerrainView {
   readonly view = new Container();
-  private readonly fallback = new Graphics();
   private readonly imageLayer = new Container();
   private readonly lanternLayer = new Container();
   private readonly lanterns: LanternNode[] = [];
   private destroyed = false;
 
   constructor(private readonly stage: StageData) {
-    this.redrawFallback(true, true);
     this.buildLanterns();
-    this.view.addChild(this.fallback, this.imageLayer, this.lanternLayer);
+    this.view.addChild(this.imageLayer, this.lanternLayer);
     void this.load();
-  }
-
-  /** 仮表示(濃墨の帯・板)。画像が読めた種類は描かない */
-  private redrawFallback(drawGround: boolean, drawFloating: boolean): void {
-    this.fallback.clear();
-    for (const p of this.stage.platforms) {
-      if (p.kind === 'ground' && drawGround) {
-        this.fallback
-          .rect(p.x, p.y + 6, p.w, LOGICAL_HEIGHT - p.y - 6)
-          .fill({ color: COLOR_SUMI_DARK, alpha: 0.9 });
-      } else if (p.kind === 'floating' && drawFloating) {
-        this.fallback.rect(p.x, p.y + 4, p.w, p.h - 4).fill({ color: COLOR_SUMI_DARK, alpha: 0.85 });
-      }
-    }
   }
 
   private async load(): Promise<void> {
@@ -119,7 +104,6 @@ export class TerrainView {
         this.imageLayer.addChild(s);
       }
     }
-    this.redrawFallback(!ground, floatPool.length === 0);
 
     if (lantern) {
       for (const node of this.lanterns) {

@@ -2,10 +2,25 @@
 // 遠景(山霞)・中景(竹林)はカメラより遅く動くことで奥行きを出す。
 // 係数は手触り(6.1)ではなく視覚定数なので、ここに集約する。
 
+/** 空の雲のスクロール係数(最奥。遠景の山よりさらに遅い) */
+export const PARALLAX_SKY = 0.08;
 /** 遠景(山・霞)のスクロール係数。0=画面固定、1=ワールド同速 */
 export const PARALLAX_FAR = 0.15;
+/** 霧の帯のスクロール係数(遠景と中景の間の層) */
+export const PARALLAX_MIST = 0.3;
 /** 中景(竹林)のスクロール係数 */
 export const PARALLAX_MID = 0.5;
+
+/**
+ * 雲・霧など「ステージ全域に等間隔で置く」プロップのワールドX列。
+ * startOffset から interval 刻みで stageLength まで。決定的なのでリロードしても同じ。
+ */
+export function evenSpotXs(stageLength: number, interval: number, startOffset: number): number[] {
+  if (interval <= 0 || stageLength <= 0) return [];
+  const xs: number[] = [];
+  for (let x = startOffset; x <= stageLength; x += interval) xs.push(x);
+  return xs;
+}
 
 /** 灯籠に「触れた」とみなす距離(px)。一度触れたら以後ずっと点灯(チェックポイント、SPEC 5.2) */
 export const LANTERN_TOUCH_RANGE = 56;

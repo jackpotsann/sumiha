@@ -329,3 +329,7 @@ D-7 空の雲(遠景・山の上の空用):
 | stage-lantern-off/lit-01 | 灯籠 消灯+点灯差分(D-5) | 2026-07-10 | assets/art/raw/stage-lantern-off-01.png / -lit-01.png | D-5プロンプト(2基並べでなく別画像2枚で生成) | **採用**→lantern.png / lantern-lit.png。同じ切り出し窓で位置合わせ、点灯はkeepColorで琥珀保持 |
 | stage-deco-* | 背景の賑やかし8枚(D-6a茂み×2 / b岩×1 / c滝×3 / e五輪塔×2) | 2026-07-10 | assets/art/raw/stage-deco-{thicket,rock,fall,pagoda}-*.png | D-6a/b/c/eプロンプト | **採用**→deco-*.png。中景プール(parallaxViewのDECO_CANDIDATES)でランダム配置 |
 | stage-scene-fall-01〜03 | 滝+霧+五輪塔などの情景合成3枚 | 2026-07-10 | assets/art/raw/stage-scene-fall-*.png | D-6プロンプトから派生(Geminiが1枚に合成) | **未使用**(単体プロップでないため)。原本のみ保存 |
+| stage-bamboo-tall-01 | 竹の株(D-6a改) | 2026-07-10 | assets/art/raw/stage-bamboo-tall-01.png | D-6a改プロンプト | **採用**→bamboo-tall-0.png。先端が上端で切れる癖は回避不能と判断し、heightRatio>1の「竹林の壁」として切れ目を画面外に(deco-thicket-0/1も同方式で復帰) |
+| stage-mist-01〜06 | 霧の帯6種(D-6d改。濃いめ2+薄め4) | 2026-07-10 | assets/art/raw/stage-mist-0[1-6].png | D-6d改プロンプト | **採用**→mist-0〜5.png。遠景と中景の間の霧レイヤー(係数0.3)に等間隔配置。左右150pxを加工時にぼかし、薄い4枚はアルファ2.2倍に増幅 |
+| stage-cloud-sky-01〜03 | 空の雲3種(D-7) | 2026-07-10 | assets/art/raw/stage-cloud-sky-0[1-3].png | D-7プロンプト | **採用**→cloud-sky-0〜2.png。最奥の空レイヤー(係数0.08)に等間隔配置 |
+| stage-bg-far-02 | 山水の全景(遠景差し替え候補) | 2026-07-10 | assets/art/raw/stage-bg-far-02.png | D-6d改プロンプトから派生(Geminiが全景を生成) | **保留**。現bg-farと差し替えるかは達也さん判定待ち。原本のみ保存 |

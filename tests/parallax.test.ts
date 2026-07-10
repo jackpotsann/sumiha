@@ -13,8 +13,13 @@ import {
   lanternGlowScale,
   lanternIgnitionRing,
   lanternLightEase,
+  evenSpotXs,
   layerShiftX,
   midPropLayerX,
+  PARALLAX_FAR,
+  PARALLAX_MID,
+  PARALLAX_MIST,
+  PARALLAX_SKY,
 } from '../src/stages/parallax';
 
 const VIEW_W = 1280;
@@ -152,5 +157,30 @@ describe('decoVariantIndex / decoFlipX(背景プロップのランダム配置)'
 
   it('プールが空でも0を返して落ちない', () => {
     expect(decoVariantIndex(100, 0)).toBe(0);
+  });
+});
+
+describe('パララックス係数の前後関係(奥ほど遅い)', () => {
+  it('空 < 遠景 < 霧 < 中景 の順で速くなる', () => {
+    expect(PARALLAX_SKY).toBeLessThan(PARALLAX_FAR);
+    expect(PARALLAX_FAR).toBeLessThan(PARALLAX_MIST);
+    expect(PARALLAX_MIST).toBeLessThan(PARALLAX_MID);
+  });
+});
+
+describe('evenSpotXs(雲・霧の等間隔配置)', () => {
+  it('startOffsetから間隔intervalで並び、stageLengthを超えない', () => {
+    const xs = evenSpotXs(2000, 600, 300);
+    expect(xs).toEqual([300, 900, 1500]);
+  });
+
+  it('間隔0以下・長さ0以下は空(無限ループしない)', () => {
+    expect(evenSpotXs(2000, 0, 0)).toEqual([]);
+    expect(evenSpotXs(0, 600, 0)).toEqual([]);
+    expect(evenSpotXs(2000, -5, 0)).toEqual([]);
+  });
+
+  it('決定的: 同じ引数なら同じ列', () => {
+    expect(evenSpotXs(5000, 760, 380)).toEqual(evenSpotXs(5000, 760, 380));
   });
 });

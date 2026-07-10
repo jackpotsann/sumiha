@@ -23,7 +23,10 @@ public static class InkCut {
   // src の横 fx0..fx1・縦 fy0..fy1(割合)を切り出し、墨の濃さ→アルファに変換して dst へ保存する
   // trim=false: 切り出し窓をそのまま保つ(横タイルの端の連続性や、消灯/点灯の位置合わせ用)
   // keepColor=true: 元の色を残す(点灯灯籠の琥珀。通常は純黒+アルファ)
-  public static string Process(string src, string dst, double fx0, double fx1, double fy0 = 0, double fy1 = 1, bool trim = true, bool keepColor = false) {
+  // gain: アルファ増幅(ごく薄い霧の帯が透明化で消えるのを防ぐ。1.0=そのまま)
+  // fadeX/fadeY: 出力の左右/上下端をぼかす幅(px)。画像の縁で墨がスパッと切れて
+  // 見えるのを防ぎ、紙に溶けるようにする(遠景の山の帯の上下・霧の帯の左右)
+  public static string Process(string src, string dst, double fx0, double fx1, double fy0 = 0, double fy1 = 1, bool trim = true, bool keepColor = false, double gain = 1.0, int fadeX = 0, int fadeY = 0) {
     using (var bmp = new Bitmap(src)) {
       int x0 = (int)(bmp.Width * fx0), x1 = (int)(bmp.Width * fx1);
       int y0 = (int)(bmp.Height * fy0), y1 = (int)(bmp.Height * fy1);
@@ -74,9 +77,18 @@ public static class InkCut {
       using (var outBmp = new Bitmap(ow, oh, PixelFormat.Format32bppArgb)) {
         for (int y = 0; y < oh; y++)
           for (int x = 0; x < ow; x++) {
-            byte a = alpha[(y + minY) * w + (x + minX)];
+            double a = alpha[(y + minY) * w + (x + minX)] * gain;
+            if (fadeX > 0) {
+              if (x < fadeX) a *= (double)x / fadeX;
+              if (ow - 1 - x < fadeX) a *= (double)(ow - 1 - x) / fadeX;
+            }
+            if (fadeY > 0) {
+              if (y < fadeY) a *= (double)y / fadeY;
+              if (oh - 1 - y < fadeY) a *= (double)(oh - 1 - y) / fadeY;
+            }
+            byte ab2 = (byte)Math.Min(255.0, a);
             var c = keepColor ? bmp.GetPixel(x0 + minX + x, y0 + minY + y) : Color.Black;
-            outBmp.SetPixel(x, y, Color.FromArgb(a, c.R, c.G, c.B));
+            outBmp.SetPixel(x, y, Color.FromArgb(ab2, c.R, c.G, c.B));
           }
         outBmp.Save(dst, ImageFormat.Png);
       }
@@ -94,7 +106,8 @@ $raw = Join-Path $root 'assets\art\raw'
 # 切り出して位置を揃える(クロスフェード用)。点灯のみ keepColor で琥珀を残す。
 $stage = Join-Path $root 'public\art\stage'
 New-Item -ItemType Directory -Force $stage | Out-Null
-[InkCut]::Process("$raw\stage-bg-far-01.png", "$stage\bg-far.png", 0.0, 1.0, 0.0, 1.0, $false)
+# 上下180pxをぼかして帯の縁が「スパッと切れて」見えるのを防ぐ(達也さん指摘 2026-07-10)
+[InkCut]::Process("$raw\stage-bg-far-01.png", "$stage\bg-far.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 0, 180)
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-0.png", 0.00, 0.50)
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-1.png", 0.50, 1.00)
 [InkCut]::Process("$raw\stage-lantern-off-01.png", "$stage\lantern.png", 0.30, 0.70, 0.10, 0.90, $false)
@@ -126,6 +139,25 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 [InkCut]::Process("$raw\stage-deco-fall-02.png", "$stage\deco-fall-1.png", 0.0, 1.0)
 [InkCut]::Process("$raw\stage-deco-fall-03.png", "$stage\deco-fall-2.png", 0.0, 1.0)
 # stage-scene-fall-01〜03(情景合成)は単体プロップでないため未使用(原本のみ保存)
+
+# D-6a改 竹(2026-07-10)。生成AIの癖で先端が画像上端で切れるため、「画面上端より上まで
+# 伸びる竹林の壁」として使う(配置側で高さ>画面高にして切れ目を画面外へ追いやる)
+[InkCut]::Process("$raw\stage-bamboo-tall-01.png", "$stage\bamboo-tall-0.png", 0.0, 1.0)
+
+# D-6d改 霧の帯(2026-07-10)。遠景と中景の間の霧レイヤー用。左右150pxをぼかして
+# 帯の端を紙に溶かす。薄い帯(03〜06)は透明化で消えないようアルファを2.2倍に増幅
+[InkCut]::Process("$raw\stage-mist-01.png", "$stage\mist-0.png", 0.0, 1.0, 0.0, 1.0, $true, $false, 1.0, 150, 0)
+[InkCut]::Process("$raw\stage-mist-02.png", "$stage\mist-1.png", 0.0, 1.0, 0.0, 1.0, $true, $false, 1.0, 150, 0)
+[InkCut]::Process("$raw\stage-mist-03.png", "$stage\mist-2.png", 0.0, 1.0, 0.0, 1.0, $true, $false, 2.2, 150, 0)
+[InkCut]::Process("$raw\stage-mist-04.png", "$stage\mist-3.png", 0.0, 1.0, 0.0, 1.0, $true, $false, 2.2, 150, 0)
+[InkCut]::Process("$raw\stage-mist-05.png", "$stage\mist-4.png", 0.0, 1.0, 0.0, 1.0, $true, $false, 2.2, 150, 0)
+[InkCut]::Process("$raw\stage-mist-06.png", "$stage\mist-5.png", 0.0, 1.0, 0.0, 1.0, $true, $false, 2.2, 150, 0)
+
+# D-7 空の雲(2026-07-10)。空領域にゆっくりパララックスで流す
+[InkCut]::Process("$raw\stage-cloud-sky-01.png", "$stage\cloud-sky-0.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-cloud-sky-02.png", "$stage\cloud-sky-1.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-cloud-sky-03.png", "$stage\cloud-sky-2.png", 0.0, 1.0)
+# stage-bg-far-02(山水の全景)は遠景差し替え候補として原本のみ保存(採否は達也さん判定)
 
 if ($StageOnly) { exit 0 }
 
