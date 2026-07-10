@@ -1,6 +1,7 @@
 // デバッグパネルの骨組み(Phase 0)。F1キー / 3本指タップで開閉(SPEC 6.1)。
 // tuning のスライダーとFPS表示のみ。当たり判定可視化・無敵・ステージ選択は
 // 対象機能の実装Phaseで追加する。
+import { STAGE_NAMES, stageRequest } from '../stages/stageList';
 import { TUNING_SLIDERS, debugFlags, tuning } from './tuning';
 
 const PANEL_STYLE = [
@@ -50,8 +51,28 @@ export class DebugPanel {
     this.root.appendChild(this.buildCheckbox('showHitboxes', '当たり判定を表示'));
     this.root.appendChild(this.buildCheckbox('invincible', '無敵'));
     this.root.appendChild(this.buildCheckbox('spawnYari', '竹槍兵を湧かせる(入れ直すたび1体)'));
+    this.root.appendChild(this.buildStageSelect());
 
     parent.appendChild(this.root);
+  }
+
+  /** ステージ選択(CLAUDE.mdのパネル要件)。選ぶとplaySceneが拾って切り替える */
+  private buildStageSelect(): HTMLElement {
+    const row = document.createElement('label');
+    row.style.display = 'block';
+    row.style.marginTop = '8px';
+    row.textContent = 'ステージ ';
+    const sel = document.createElement('select');
+    for (const name of STAGE_NAMES) {
+      const opt = document.createElement('option');
+      opt.textContent = name;
+      sel.appendChild(opt);
+    }
+    sel.addEventListener('change', () => {
+      stageRequest.index = sel.selectedIndex;
+    });
+    row.appendChild(sel);
+    return row;
   }
 
   private buildCheckbox(key: keyof typeof debugFlags, label: string): HTMLElement {

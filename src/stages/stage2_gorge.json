@@ -1,0 +1,45 @@
+{
+  "id": "stage2_gorge",
+  "name": "渓谷",
+  "width": 8000,
+  "platforms": [
+    { "x": 0, "y": 620, "w": 1500, "h": 100 },
+    { "x": 1540, "y": 570, "w": 160, "h": 40, "type": "floating" },
+    { "x": 1760, "y": 620, "w": 940, "h": 100 },
+    { "x": 2340, "y": 540, "w": 170, "h": 40, "type": "floating" },
+    { "x": 2130, "y": 470, "w": 150, "h": 36, "type": "floating" },
+    { "x": 2960, "y": 620, "w": 1040, "h": 100 },
+    { "x": 2740, "y": 575, "w": 170, "h": 40, "type": "floating", "move": { "dx": 0, "dy": -110, "period": 3.6 } },
+    { "x": 4260, "y": 620, "w": 840, "h": 100 },
+    { "x": 4040, "y": 570, "w": 170, "h": 40, "type": "floating" },
+    { "x": 5140, "y": 575, "w": 180, "h": 40, "type": "floating", "move": { "dx": 300, "dy": 0, "period": 5.0 } },
+    { "x": 5700, "y": 620, "w": 900, "h": 100 },
+    { "x": 6640, "y": 570, "w": 160, "h": 40, "type": "floating" },
+    { "x": 6840, "y": 620, "w": 1160, "h": 100 },
+    { "x": 5950, "y": 545, "w": 160, "h": 36, "type": "floating" },
+    { "x": 6180, "y": 470, "w": 150, "h": 36, "type": "floating" }
+  ],
+  "spawns": [
+    { "x": 1150, "type": "ashigaru", "count": 2 },
+    { "x": 2250, "type": "crow" },
+    { "x": 3450, "type": "yari" },
+    { "x": 3850, "type": "ashigaru", "count": 3 },
+    { "x": 4700, "type": "crow" },
+    { "x": 4950, "type": "yari" },
+    { "x": 6250, "type": "crow" },
+    { "x": 7150, "type": "yari" },
+    { "x": 7500, "type": "ashigaru", "count": 2 }
+  ],
+  "props": [
+    { "x": 500, "type": "bamboo_cluster", "layer": "mid" },
+    { "x": 1250, "type": "bamboo_cluster", "layer": "mid" },
+    { "x": 2050, "type": "bamboo_cluster", "layer": "mid" },
+    { "x": 3300, "type": "bamboo_cluster", "layer": "mid" },
+    { "x": 4400, "type": "lantern_checkpoint", "layer": "near" },
+    { "x": 4600, "type": "bamboo_cluster", "layer": "mid" },
+    { "x": 5850, "type": "bamboo_cluster", "layer": "mid" },
+    { "x": 7000, "type": "bamboo_cluster", "layer": "mid" },
+    { "x": 7700, "type": "bamboo_cluster", "layer": "mid" }
+  ],
+  "triggers": [{ "x": 7820, "type": "stage_clear" }]
+}

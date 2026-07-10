@@ -29,7 +29,8 @@ const MID_ROOT_SINK = 10; // 根元を地面上面より少し下げて接地感
 // 中景プロップのプール(D-2竹の株+D-6賑やかし)。ステージJSONの bamboo_cluster 配置点に
 // 位置由来の決定的ハッシュでどれかが出る。heightRatio は種別ごとの表示高さ(画面比)。
 // 画像を足したら art-inkcut.ps1 のステージ節にも加工行を足すこと
-const DECO_CANDIDATES: ReadonlyArray<{ file: string; heightRatio: number }> = [
+type DecoEntry = { file: string; heightRatio: number };
+const STAGE1_DECO: readonly DecoEntry[] = [
   { file: 'bamboo-mid-0.png', heightRatio: 0.5 },
   { file: 'bamboo-mid-1.png', heightRatio: 0.5 },
   // 上端が切れた竹は heightRatio>1 の「竹林の壁」として使い、切れ目を画面外に追いやる
@@ -44,6 +45,23 @@ const DECO_CANDIDATES: ReadonlyArray<{ file: string; heightRatio: number }> = [
   { file: 'deco-fall-1.png', heightRatio: 0.6 },
   { file: 'deco-fall-2.png', heightRatio: 0.6 },
 ];
+// 渓谷(S2): 滝と岩を主役に、石塔を差し込む(竹はS1の顔なので出さない)
+const STAGE2_DECO: readonly DecoEntry[] = [
+  { file: 'deco-fall-0.png', heightRatio: 0.62 },
+  { file: 'deco-fall-1.png', heightRatio: 0.62 },
+  { file: 'deco-fall-2.png', heightRatio: 0.62 },
+  { file: 'deco-rock-0.png', heightRatio: 0.24 },
+  { file: 'deco-pagoda-1.png', heightRatio: 0.36 },
+];
+const DECO_POOLS: Record<string, readonly DecoEntry[]> = {
+  stage1_bamboo: STAGE1_DECO,
+  stage2_gorge: STAGE2_DECO,
+};
+// 遠景タイル(D-1/D-11)。ステージidで切り替え
+const FAR_FILES: Record<string, string> = {
+  stage1_bamboo: 'bg-far.png',
+  stage2_gorge: 'bg-far2.png',
+};
 
 // 空の雲(D-7)と霧の帯(D-6d改)。どちらもスクロールが遅い層なので、ワールド座標では
 // なく「レイヤー座標」(可視範囲 = ステージ幅×係数 + 画面幅)に等間隔で置く
@@ -91,11 +109,12 @@ export class ParallaxView {
 
   private async load(stage: StageData): Promise<void> {
     const base = import.meta.env.BASE_URL;
+    const decoPool = DECO_POOLS[stage.id] ?? STAGE1_DECO;
     const [far, skyTextures, mistTextures, decoTextures] = await Promise.all([
-      tryLoad(`${base}art/stage/bg-far.png`),
+      tryLoad(`${base}art/stage/${FAR_FILES[stage.id] ?? 'bg-far.png'}`),
       Promise.all(SKY_CANDIDATES.map((f) => tryLoad(`${base}art/stage/${f}`))),
       Promise.all(MIST_CANDIDATES.map((f) => tryLoad(`${base}art/stage/${f}`))),
-      Promise.all(DECO_CANDIDATES.map((c) => tryLoad(`${base}art/stage/${c.file}`))),
+      Promise.all(decoPool.map((c) => tryLoad(`${base}art/stage/${c.file}`))),
     ]);
     if (this.destroyed) return;
 
@@ -131,7 +150,7 @@ export class ParallaxView {
 
     // 読み込めた画像だけでプールを作る(未生成分は自然に抜ける)
     const pool = decoTextures
-      .map((tex, i) => (tex ? { tex, heightRatio: DECO_CANDIDATES[i].heightRatio } : null))
+      .map((tex, i) => (tex ? { tex, heightRatio: decoPool[i].heightRatio } : null))
       .filter((e): e is { tex: Texture; heightRatio: number } => e !== null);
     if (pool.length > 0) {
       const clusters = stage.props.filter((p) => p.type === 'bamboo_cluster');

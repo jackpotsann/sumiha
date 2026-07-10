@@ -6,12 +6,20 @@ import { LANTERN_TOUCH_RANGE } from './parallax';
 
 export type PlatformKind = 'ground' | 'floating';
 
+/** 動く足場(SPEC 6.6 v1.3.7): 基準位置から(dx,dy)まで周期period秒で往復する */
+export interface PlatformMove {
+  dx: number;
+  dy: number;
+  period: number;
+}
+
 export interface StagePlatform {
   x: number;
   y: number; // 上面のY(乗れる高さ)
   w: number;
   h: number;
   kind: PlatformKind;
+  move?: PlatformMove; // floatingのみ。基準位置(x,y)は可動範囲の端
 }
 
 export interface StageSpawn {
@@ -113,13 +121,23 @@ function parsePlatform(raw: unknown, path: string): StagePlatform {
   if (kind !== 'ground' && kind !== 'floating') {
     fail(`${path}.type`, `が未知の値です: ${String(r.type)}`);
   }
-  return {
+  const platform: StagePlatform = {
     x: asFiniteNumber(r.x, `${path}.x`),
     y: asFiniteNumber(r.y, `${path}.y`),
     w: asPositiveNumber(r.w, `${path}.w`),
     h: asPositiveNumber(r.h, `${path}.h`),
     kind,
   };
+  if (r.move !== undefined) {
+    if (kind !== 'floating') fail(`${path}.move`, 'はfloating足場にのみ指定できます');
+    const m = asRecord(r.move, `${path}.move`);
+    platform.move = {
+      dx: asFiniteNumber(m.dx, `${path}.move.dx`),
+      dy: asFiniteNumber(m.dy, `${path}.move.dy`),
+      period: asPositiveNumber(m.period, `${path}.move.period`),
+    };
+  }
+  return platform;
 }
 
 function parseSpawn(raw: unknown, path: string): StageSpawn {
@@ -188,6 +206,40 @@ export function parseStage(raw: unknown): StageData {
     triggers,
     baseGroundY: widest.y,
   };
+}
+
+/** 動く足場の時刻tのオフセット。正弦の往復(0 →(dx,dy)→ 0、周期period秒) */
+export function movingPlatformOffset(move: PlatformMove, tSec: number): { x: number; y: number } {
+  const s = (1 - Math.cos((tSec / move.period) * Math.PI * 2)) / 2; // 0→1→0
+  return { x: move.dx * s, y: move.dy * s };
+}
+
+/** 全足場の時刻tにおける実効位置(動く足場はオフセット適用)。順序は入力どおり */
+export function platformsAt(platforms: readonly StagePlatform[], tSec: number): StagePlatform[] {
+  return platforms.map((p) => {
+    if (!p.move) return p;
+    const off = movingPlatformOffset(p.move, tSec);
+    return { ...p, x: p.x + off.x, y: p.y + off.y };
+  });
+}
+
+/**
+ * プレイヤーが乗っている足場のindex(足元が上面に接し、X区間が重なる)。無ければ-1。
+ * 動く足場の搬送(乗ったまま運ばれる)の判定に使う。
+ */
+export function standingPlatformIndex(
+  playerX: number,
+  playerW: number,
+  playerBottom: number,
+  platforms: readonly StagePlatform[],
+): number {
+  for (let i = 0; i < platforms.length; i++) {
+    const p = platforms[i];
+    if (Math.abs(playerBottom - p.y) > 2) continue;
+    if (playerX + playerW <= p.x || playerX >= p.x + p.w) continue;
+    return i;
+  }
+  return -1;
 }
 
 /** X位置の地面(ground足場の上面)。敵の接地・染みの落着に使う。外れたらbaseGroundY */

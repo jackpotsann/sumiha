@@ -30,9 +30,15 @@ import { InkSplatterView } from '../ink/inkSplatterView';
 import { InkStainLayer } from '../ink/inkStain';
 import { MiswriteView } from '../ink/miswriteView';
 import { ParallaxView } from '../stages/parallaxView';
-import stage1Json from '../stages/stage1_bamboo.json';
-import { advanceCheckpointX, groundYAt, parseStage } from '../stages/stageData';
-import type { StageData } from '../stages/stageData';
+import {
+  advanceCheckpointX,
+  groundYAt,
+  parseStage,
+  platformsAt,
+  standingPlatformIndex,
+} from '../stages/stageData';
+import type { StageData, StagePlatform } from '../stages/stageData';
+import { nextStageIndex, STAGE_JSONS, stageRequest } from '../stages/stageList';
 import { TerrainView } from '../stages/terrainView';
 import { ChargeGauge } from '../ui/chargeGauge';
 import { HpSeiHud } from '../ui/hpSei';
@@ -186,6 +192,8 @@ export class PlayScene implements Scene {
   private swingId = 0; // 同じ振りの多段ヒット防止
   private hitstopTimer = 0; // ヒットストップ(SPEC 6.1)中はロジックを止める
   private respawnTimer = 0; // 死亡してから復活までの残り秒数
+  private stageTime = 0; // 動く足場の位相(ヒットストップ中は進まない=世界時間)
+  private currentPlatforms: StagePlatform[]; // 前フレームの実効足場(搬送の判定に使う)
   private dustTimer = 0; // 塵化パーティクルの放出間隔管理
   private readonly chargeGauge = new ChargeGauge();
   private lives = LIVES_MAX; // 残機(SPEC 6.5)。純ロジックは core/lives.ts
@@ -217,9 +225,12 @@ export class PlayScene implements Scene {
     private readonly stage: Container,
     private readonly input: InputSource,
     renderer: Renderer,
+    private readonly stageIndex = 0,
+    private readonly changeStage: (next: number) => void = () => {},
   ) {
     // ステージJSONは信用せず起動時に検証(不正ならここで明示エラー)
-    this.stageData = parseStage(stage1Json);
+    this.stageData = parseStage(STAGE_JSONS[this.stageIndex]);
+    this.currentPlatforms = this.stageData.platforms;
     this.spawnFired = this.stageData.spawns.map(() => false);
     this.player = new Player(PLAYER_START_X, groundYAt(this.stageData, PLAYER_START_X) - 80);
     this.checkpointCenterX = PLAYER_START_X + this.player.width / 2;
@@ -377,7 +388,21 @@ export class PlayScene implements Scene {
     // 溜め中は移動速度50%(SPEC 6.3)
     const moveTuning =
       this.fsm.state === 'charge' ? { ...tuning, moveSpeed: tuning.moveSpeed * 0.5 } : tuning;
-    this.player.update(dt, filtered, moveTuning, this.stageData.platforms, this.stageData.width);
+    // 動く足場(SPEC 6.6 v1.3.7): 実効位置を計算し、乗っていれば足場と一緒に運ぶ
+    this.stageTime += dt;
+    const platformsNow = platformsAt(this.stageData.platforms, this.stageTime);
+    const standIdx = standingPlatformIndex(
+      this.player.x,
+      this.player.width,
+      this.player.y + this.player.height,
+      this.currentPlatforms,
+    );
+    if (standIdx >= 0 && this.stageData.platforms[standIdx].move) {
+      this.player.x += platformsNow[standIdx].x - this.currentPlatforms[standIdx].x;
+      this.player.y += platformsNow[standIdx].y - this.currentPlatforms[standIdx].y;
+    }
+    this.currentPlatforms = platformsNow;
+    this.player.update(dt, filtered, moveTuning, platformsNow, this.stageData.width);
 
     // 落下死(汎用処理): 画面下端を大きく越えたら即死(ステージ1では発動しない)
     if (this.fsm.state !== 'dead' && this.player.y > LOGICAL_HEIGHT + FALL_DEATH_MARGIN) {
@@ -481,6 +506,15 @@ export class PlayScene implements Scene {
       if (debugFlags.spawnYari) {
         debugFlags.spawnYari = false;
         this.spawnEnemy('yari', clamp(this.playerCenterX() + 420, 60, this.stageData.width - 60));
+      }
+      // デバッグ: パネルのステージ選択(CLAUDE.mdのパネル要件)
+      if (stageRequest.index !== null) {
+        const idx = stageRequest.index;
+        stageRequest.index = null;
+        if (idx !== this.stageIndex && idx >= 0 && idx < STAGE_JSONS.length) {
+          this.changeStage(idx);
+          return;
+        }
       }
       this.checkClearTrigger();
     } else {
@@ -869,11 +903,8 @@ export class PlayScene implements Scene {
     if (this.clearTimer <= 0) {
       this.destroyClearOverlay();
       this.cleared = false;
-      // クリア後のやり直しはステージ最初から(チェックポイントは死亡復活専用)
-      this.checkpointCenterX = PLAYER_START_X + this.player.width / 2;
-      this.lives = resetLives(); // ステージ開始時に残機リセット(SPEC 6.5)
-      this.livesHud.set(this.lives);
-      this.respawn();
+      // クリアで次のステージへ(v1.3.7)。シーンごと作り直すので残機・チェックポイントも初期化される
+      this.changeStage(nextStageIndex(this.stageIndex));
     }
   }
 
@@ -1017,6 +1048,7 @@ export class PlayScene implements Scene {
 
     for (let idx = 0; idx < this.stageData.platforms.length; idx++) {
       const p = this.stageData.platforms[idx];
+      if (p.move) continue; // 動く足場は筆致が置き去りになるため描かない(画像が本体)
       const x0 = p.x - 20;
       const x1 = p.x + p.w + 20;
       // 中間点を約320px間隔で置き、位置由来の決定的なゆらぎを与える

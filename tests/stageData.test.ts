@@ -2,8 +2,16 @@
 // 不正なデータは黙って進めず、どのフィールドが悪いか分かるエラーで落とす。
 import { describe, expect, it } from 'vitest';
 import stage1Json from '../src/stages/stage1_bamboo.json';
+import stage2Json from '../src/stages/stage2_gorge.json';
 import { LANTERN_TOUCH_RANGE } from '../src/stages/parallax';
-import { advanceCheckpointX, groundYAt, parseStage } from '../src/stages/stageData';
+import {
+  advanceCheckpointX,
+  groundYAt,
+  movingPlatformOffset,
+  parseStage,
+  platformsAt,
+  standingPlatformIndex,
+} from '../src/stages/stageData';
 
 describe('advanceCheckpointX(チェックポイント更新、SPEC 6.5)', () => {
   const props = [
@@ -189,5 +197,63 @@ describe('groundYAt(敵の接地・染みの落着位置に使う)', () => {
     const s = parseStage(raw);
     expect(groundYAt(s, 2100)).toBe(560);
     expect(groundYAt(s, 1500)).toBe(620); // 隙間はbaseGroundY(広い方=620)
+  });
+});
+
+describe('動く足場(SPEC 6.6 v1.3.7)', () => {
+  const move = { dx: 300, dy: -110, period: 4 };
+
+  it('オフセットは 0 →(dx,dy)→ 0 の往復(周期period)', () => {
+    expect(movingPlatformOffset(move, 0).x).toBeCloseTo(0);
+    expect(movingPlatformOffset(move, 2).x).toBeCloseTo(300); // 半周期で端
+    expect(movingPlatformOffset(move, 2).y).toBeCloseTo(-110);
+    expect(movingPlatformOffset(move, 4).x).toBeCloseTo(0); // 1周期で戻る
+  });
+
+  it('platformsAtは動く足場だけ実効位置に置き換える(元データは不変)', () => {
+    const raw = validRaw();
+    (raw.platforms as unknown[]).push({
+      x: 1200,
+      y: 560,
+      w: 200,
+      h: 36,
+      type: 'floating',
+      move,
+    });
+    const s = parseStage(raw);
+    const at = platformsAt(s.platforms, 2);
+    const mover = at[at.length - 1];
+    expect(mover.x).toBeCloseTo(1500);
+    expect(mover.y).toBeCloseTo(450);
+    expect(s.platforms[s.platforms.length - 1].x).toBe(1200); // 元は動かない
+    expect(at[0]).toBe(s.platforms[0]); // 動かない足場は同一参照
+  });
+
+  it('standingPlatformIndex: 上面に接してX区間が重なる足場を返す', () => {
+    const s = parseStage(validRaw());
+    // validRaw: ground(0..4000, y620) / floating(800..1100, y530)
+    expect(standingPlatformIndex(900, 40, 530, s.platforms)).toBe(1);
+    expect(standingPlatformIndex(900, 40, 620, s.platforms)).toBe(0);
+    expect(standingPlatformIndex(900, 40, 400, s.platforms)).toBe(-1); // 空中
+    expect(standingPlatformIndex(4100, 40, 620, s.platforms)).toBe(-1); // 区間外
+  });
+
+  it('moveはfloating専用で、periodは正の数', () => {
+    const onGround = validRaw();
+    (onGround.platforms as Record<string, unknown>[])[0].move = move;
+    expect(() => parseStage(onGround)).toThrow(/move/);
+
+    const badPeriod = validRaw();
+    (badPeriod.platforms as Record<string, unknown>[])[1].move = { dx: 0, dy: -50, period: 0 };
+    expect(() => parseStage(badPeriod)).toThrow(/period/);
+  });
+});
+
+describe('ステージ2「渓谷」(実データ)', () => {
+  it('stage2_gorge.json が検証を通る(到達可能性含む)', () => {
+    const s = parseStage(stage2Json);
+    expect(s.id).toBe('stage2_gorge');
+    expect(s.platforms.some((p) => p.move)).toBe(true); // 動く足場がある
+    expect(s.spawns.some((sp) => sp.type === 'yari')).toBe(true); // 竹槍兵が出る
   });
 });

@@ -237,6 +237,8 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 # 上下180pxをぼかして帯の縁が「スパッと切れて」見えるのを防ぐ(達也さん指摘 2026-07-10)
 # wrapX=400: 横タイルの継ぎ目が不自然だったためシームレス化(達也さん指摘 2026-07-10)
 [InkCut]::Process("$raw\stage-bg-far-01.png", "$stage\bg-far.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 0, 180, 400)
+# ステージ2「渓谷」の遠景(D-11)。bg-farと同じ縁ぼかし+シームレス化
+[InkCut]::Process("$raw\stage2-bg-far-01.png", "$stage\bg-far2.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 0, 150, 400)
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-0.png", 0.00, 0.50)
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-1.png", 0.50, 1.00)
 [InkCut]::Process("$raw\stage-lantern-off-01.png", "$stage\lantern.png", 0.30, 0.70, 0.10, 0.90, $false)

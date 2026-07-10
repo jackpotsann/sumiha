@@ -15,20 +15,30 @@ import {
   lanternIgnitionRing,
   lanternLightEase,
 } from './parallax';
-import { groundYAt, type StageData } from './stageData';
+import { groundYAt, movingPlatformOffset } from './stageData';
+import type { StageData, StagePlatform } from './stageData';
 
 // 視覚定数(手触り6.1の対象外)
 const FLOAT_WIDTH_OVERHANG = 1.08; // 浮遊足場画像は判定より少し広く(払いのはみ出し分)
 const FLOAT_HEIGHT_RATIO = 1.7; // 画像の見た目の厚み(判定hに対する倍率)
 
-// 浮遊足場のバリエーション(D-4採用分から竹林ステージに合う4種)。配置点の位置ハッシュで
-// どれかが出る。雲(platform-cloud-*)・瓦塀(platform-wall-*)はステージ2以降でここを差し替える
-const PLATFORM_CANDIDATES: readonly string[] = [
-  'platform-bamboo-0.png',
-  'platform-rock-0.png',
-  'platform-rock-1.png',
-  'platform-rock-2.png',
-];
+// 浮遊足場のバリエーション(D-4採用分)。ステージidごとに合うプールを使い、
+// 配置点の位置ハッシュでどれかが出る
+const PLATFORM_POOLS: Record<string, readonly string[]> = {
+  stage1_bamboo: [
+    'platform-bamboo-0.png',
+    'platform-rock-0.png',
+    'platform-rock-1.png',
+    'platform-rock-2.png',
+  ],
+  stage2_gorge: [
+    'platform-cloud-0.png',
+    'platform-cloud-1.png',
+    'platform-wall-0.png',
+    'platform-wall-1.png',
+  ],
+};
+const DEFAULT_PLATFORM_POOL = PLATFORM_POOLS.stage1_bamboo;
 const LANTERN_HEIGHT = 130; // 仮表示・画像共通の灯籠の高さ
 const LANTERN_LIGHT_Y = 77; // 根元から火袋(明かり窓)中心までの高さ
 // 灯りの放射グラデーション近似(同心円を外側から重ねる): [半径, アルファ]
@@ -66,6 +76,8 @@ export class TerrainView {
   private readonly imageLayer = new Container();
   private readonly lanternLayer = new Container();
   private readonly lanterns: LanternNode[] = [];
+  private readonly movingFloats: Array<{ sprite: Sprite; base: StagePlatform }> = [];
+  private t = 0; // 動く足場の位相(playSceneのstageTimeと同じ刻みで進む)
   private destroyed = false;
 
   constructor(private readonly stage: StageData) {
@@ -80,7 +92,9 @@ export class TerrainView {
       tryLoad(`${base}art/stage/ground-strip.png`),
       tryLoad(`${base}art/stage/lantern.png`),
       tryLoad(`${base}art/stage/lantern-lit.png`),
-      ...PLATFORM_CANDIDATES.map((f) => tryLoad(`${base}art/stage/${f}`)),
+      ...(PLATFORM_POOLS[this.stage.id] ?? DEFAULT_PLATFORM_POOL).map((f) =>
+        tryLoad(`${base}art/stage/${f}`),
+      ),
     ]);
     if (this.destroyed) return;
     const floatPool = floatTextures.filter((t): t is Texture => t !== null);
@@ -102,6 +116,7 @@ export class TerrainView {
         if (decoFlipX(p.x)) s.scale.x = -s.scale.x; // 左右反転もランダムで反復感を消す
         s.position.set(p.x + p.w / 2, p.y - 4);
         this.imageLayer.addChild(s);
+        if (p.move) this.movingFloats.push({ sprite: s, base: p }); // 実効位置はsyncで追従
       }
     }
 
@@ -184,6 +199,12 @@ export class TerrainView {
 
   /** 触れた灯籠を琥珀に点灯させる(毎フレーム)。一度点いたら以後消えない */
   sync(playerX: number, dt: number): void {
+    // 動く足場のスプライトを実効位置へ(判定側=playSceneのplatformsAtと同じ式)
+    this.t += dt;
+    for (const m of this.movingFloats) {
+      const off = movingPlatformOffset(m.base.move as NonNullable<StagePlatform['move']>, this.t);
+      m.sprite.position.set(m.base.x + m.base.w / 2 + off.x, m.base.y + off.y - 4);
+    }
     for (const node of this.lanterns) {
       if (!node.touched && isLanternTouched(playerX, node.worldX)) node.touched = true;
       node.lightProgress = advanceLanternLight(node.lightProgress, node.touched, dt);

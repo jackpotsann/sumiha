@@ -394,3 +394,4 @@ D-9b 下線の一筆(クリア演出の下線もGemini化。達也さん要望 2
 | ui-clear-seiatsu-01 | クリア演出の書「制圧」(D-9) | 2026-07-11 | assets/art/raw/ui-clear-seiatsu-01.png | D-9プロンプト | **採用**→public/art/ui/clear-word.png。クリア時に一筆の下線+書がドンと現れる演出。文言は後で差し替わる可能性あり |
 | ui-clear-stroke-01〜06 | クリア下線の一筆6案(D-9b) | 2026-07-11 | assets/art/raw/ui-clear-stroke-0[1-6]*.png | D-9bプロンプト | **4種採用**(01/02=太い一筆、03=細い流線、04=S字の払い)→clear-stroke-0〜3.png、クリアごとにランダム表示。**保留**: 05-wave/-06-splash(うねり・飛沫が大きく下線枠に収まらない。別演出での再利用候補) |
 | enemy-yari-01〜03 | 竹槍兵4ポーズシート3案(D-10) | 2026-07-11 | assets/art/raw/enemy-yari-0[1-3]*.png | D-10プロンプト | **-01採用**(輪郭くっきり・4ポーズの向きが揃う)→yari-{idle,walk,windup,thrust}.png(境界は墨量の谷 0.30/0.46/0.66)。-02/-03は予備 |
+| stage2-bg-far-01 | ステージ2「渓谷」の遠景(D-11) | 2026-07-11 | assets/art/raw/stage2-bg-far-01.png | D-11プロンプト | **採用**→bg-far2.png(bg-farと同じ上下ぼかし+wrapX=400のシームレス化)。parallaxViewがステージidで切り替え |
