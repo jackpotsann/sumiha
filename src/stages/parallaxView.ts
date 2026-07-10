@@ -4,7 +4,14 @@
 // 何も描かない(=現状の見た目のまま)。配置すると次回起動から表示される。
 import { Assets, Container, Sprite, Texture, TilingSprite } from 'pixi.js';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../core/constants';
-import { PARALLAX_FAR, PARALLAX_MID, layerShiftX, midPropLayerX } from './parallax';
+import {
+  PARALLAX_FAR,
+  PARALLAX_MID,
+  decoFlipX,
+  decoVariantIndex,
+  layerShiftX,
+  midPropLayerX,
+} from './parallax';
 import type { StageData } from './stageData';
 
 // 視覚定数(手触り6.1の対象外)
@@ -51,22 +58,24 @@ export class ParallaxView {
       this.view.addChild(this.farTile);
     }
 
-    const bamboos = [bamboo0, bamboo1].filter((t): t is Texture => t !== null);
-    if (bamboos.length > 0) {
+    // バリエーションのプール。D-6の賑やかし画像(茂み・岩・滝・五輪塔など)が
+    // 増えたらここに足すと、位置由来の決定的ハッシュでランダムに散らばって出る
+    const pool = [bamboo0, bamboo1].filter((t): t is Texture => t !== null);
+    if (pool.length > 0) {
       const clusters = stage.props.filter((p) => p.type === 'bamboo_cluster');
-      clusters.forEach((p, i) => {
-        const tex = bamboos[i % bamboos.length];
+      for (const p of clusters) {
+        const tex = pool[decoVariantIndex(p.x, pool.length)];
         const s = new Sprite(tex);
         s.anchor.set(0.5, 1); // 根元基準
         const sc = (LOGICAL_HEIGHT * MID_HEIGHT_RATIO) / tex.height;
-        s.scale.set(i % 2 === 0 ? sc : -sc, sc); // 交互に左右反転して反復感を消す
+        s.scale.set(decoFlipX(p.x) ? -sc : sc, sc); // 左右反転もランダムで反復感を消す
         s.position.set(
           midPropLayerX(p.x, PARALLAX_MID, LOGICAL_WIDTH),
           stage.baseGroundY + MID_ROOT_SINK,
         );
         s.alpha = MID_ALPHA;
         this.midLayer.addChild(s);
-      });
+      }
     }
     this.view.addChild(this.midLayer);
   }

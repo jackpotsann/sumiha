@@ -4,7 +4,14 @@
 // 灯籠の点灯(琥珀)は差し色演出なのでコード側で重ねる(SPEC 5.2)。
 import { Assets, Container, Graphics, Sprite, Texture, TilingSprite } from 'pixi.js';
 import { COLOR_KOHAKU, COLOR_SUMI_DARK, COLOR_WASHI, LOGICAL_HEIGHT } from '../core/constants';
-import { advanceLanternLight, isLanternTouched } from './parallax';
+import {
+  advanceLanternLight,
+  isLanternTouched,
+  lanternFlicker,
+  lanternGlowScale,
+  lanternIgnitionRing,
+  lanternLightEase,
+} from './parallax';
 import { groundYAt, type StageData } from './stageData';
 
 // 視覚定数(手触り6.1の対象外)
@@ -12,8 +19,15 @@ const FLOAT_WIDTH_OVERHANG = 1.08; // 浮遊足場画像は判定より少し広
 const FLOAT_HEIGHT_RATIO = 1.7; // 画像の見た目の厚み(判定hに対する倍率)
 const LANTERN_HEIGHT = 130; // 仮表示・画像共通の灯籠の高さ
 const LANTERN_LIGHT_Y = 77; // 根元から火袋(明かり窓)中心までの高さ
-const GLOW_CORE_R = 26;
-const GLOW_HALO_R = 80;
+// 灯りの放射グラデーション近似(同心円を外側から重ねる): [半径, アルファ]
+const GLOW_FALLOFF: ReadonlyArray<readonly [number, number]> = [
+  [96, 0.05],
+  [72, 0.08],
+  [52, 0.12],
+  [36, 0.2],
+  [24, 0.45],
+];
+const RING_R = 30; // 点灯の瞬間に広がる輪の基準半径
 
 /** 画像が無ければnull(未生成でもゲームは動かす。生成依頼は art_prompts.md 参照) */
 async function tryLoad(url: string): Promise<Texture | null> {
@@ -26,11 +40,13 @@ async function tryLoad(url: string): Promise<Texture | null> {
 
 interface LanternNode {
   body: Container; // 仮表示Graphicsまたは画像スプライトの親
-  glow: Container; // 琥珀の点灯(アルファを毎フレーム更新)
+  glow: Container; // 琥珀の灯り(火袋中心に配置。アルファ・スケールを毎フレーム更新)
+  ring: Graphics; // 点灯の瞬間に外へ広がる琥珀の輪
   lit: Sprite | null; // 点灯差分画像(D-5)。消灯画像に重ね、点灯時にクロスフェード
   worldX: number;
   touched: boolean; // 一度触れたらtrue(以後消灯しない=チェックポイント)
   lightProgress: number; // 点灯フェードの進行(0〜1)
+  litTime: number; // 触れてからの経過秒(輪の演出とまたたきに使う)
 }
 
 export class TerrainView {
@@ -122,26 +138,34 @@ export class TerrainView {
       const body = new Container();
       body.addChild(this.buildFallbackLanternShape());
 
-      // 琥珀の灯り: 火袋の芯+外側のにじみ(アルファはsyncで距離連動)
+      // 琥珀の灯り: 同心円の重ねで放射グラデーションを近似(火袋中心。点灯でふくらむ)
       const glow = new Container();
-      const halo = new Graphics()
-        .circle(0, -LANTERN_LIGHT_Y, GLOW_HALO_R)
-        .fill({ color: COLOR_KOHAKU, alpha: 0.22 });
-      const core = new Graphics()
-        .circle(0, -LANTERN_LIGHT_Y, GLOW_CORE_R)
-        .fill({ color: COLOR_KOHAKU, alpha: 0.6 });
-      glow.addChild(halo, core);
+      glow.position.set(0, -LANTERN_LIGHT_Y);
+      const glowFill = new Graphics();
+      for (const [r, a] of GLOW_FALLOFF) {
+        glowFill.circle(0, 0, r).fill({ color: COLOR_KOHAKU, alpha: a });
+      }
+      glow.addChild(glowFill);
       glow.alpha = 0;
 
-      root.addChild(glow, body);
+      // 点灯の瞬間に外へ広がる琥珀の輪(アルファ・スケールはsyncで更新)
+      const ring = new Graphics()
+        .circle(0, 0, RING_R)
+        .stroke({ color: COLOR_KOHAKU, width: 3, alpha: 1 });
+      ring.position.set(0, -LANTERN_LIGHT_Y);
+      ring.alpha = 0;
+
+      root.addChild(glow, body, ring);
       this.lanternLayer.addChild(root);
       this.lanterns.push({
         body,
         glow,
+        ring,
         lit: null,
         worldX: prop.x,
         touched: false,
         lightProgress: 0,
+        litTime: 0,
       });
     }
   }
@@ -165,8 +189,16 @@ export class TerrainView {
     for (const node of this.lanterns) {
       if (!node.touched && isLanternTouched(playerX, node.worldX)) node.touched = true;
       node.lightProgress = advanceLanternLight(node.lightProgress, node.touched, dt);
-      node.glow.alpha = node.lightProgress;
-      if (node.lit) node.lit.alpha = node.lightProgress; // 消灯→点灯画像のクロスフェード
+      if (node.touched) node.litTime += dt;
+
+      // ふわっと灯って一度ふくらみ、以後は炎のようにまたたく。点灯の瞬間は輪が広がる
+      const eased = lanternLightEase(node.lightProgress);
+      node.glow.alpha = Math.min(1, eased * lanternFlicker(node.litTime));
+      node.glow.scale.set(lanternGlowScale(node.lightProgress));
+      const ring = lanternIgnitionRing(node.litTime);
+      node.ring.scale.set(ring.scale);
+      node.ring.alpha = ring.alpha;
+      if (node.lit) node.lit.alpha = eased; // 消灯→点灯画像のクロスフェード
     }
   }
 

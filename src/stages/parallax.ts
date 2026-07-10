@@ -26,9 +26,53 @@ export function midPropLayerX(worldX: number, factor: number, viewWidth: number)
   return worldX * factor + (viewWidth / 2) * (1 - factor);
 }
 
+/** 点灯の瞬間に広がる琥珀の輪の表示時間(秒) */
+export const LANTERN_RING_SEC = 0.7;
+
 /** プレイヤーが灯籠に触れているか(横距離のみ。縦は同一地面前提) */
 export function isLanternTouched(playerX: number, lanternX: number): boolean {
   return Math.abs(playerX - lanternX) <= LANTERN_TOUCH_RANGE;
+}
+
+/** 点灯フェードのイージング(ふわっと灯る ease-out cubic)。0〜1 → 0〜1 */
+export function lanternLightEase(p: number): number {
+  const q = Math.min(1, Math.max(0, p));
+  return 1 - (1 - q) ** 3;
+}
+
+/** 点灯中の灯りのふくらみ。進行0〜1で 1 → 約1.35 → 1 と一度大きく息を吸う */
+export function lanternGlowScale(p: number): number {
+  const q = Math.min(1, Math.max(0, p));
+  return 1 + 0.35 * Math.sin(q * Math.PI);
+}
+
+/** 点灯後の灯りの揺らぎ(炎のまたたき)。周期の異なる正弦の重ねで約0.93〜1.07 */
+export function lanternFlicker(tSec: number): number {
+  return 1 + 0.045 * Math.sin(tSec * 7.3) + 0.025 * Math.sin(tSec * 12.9 + 1.7);
+}
+
+/** 点灯の瞬間に外へ広がる琥珀の輪。点灯からの経過秒 → スケールとアルファ */
+export function lanternIgnitionRing(tSec: number): { scale: number; alpha: number } {
+  if (tSec <= 0 || tSec >= LANTERN_RING_SEC) return { scale: 0, alpha: 0 };
+  const p = tSec / LANTERN_RING_SEC;
+  return { scale: 0.4 + 1.6 * p, alpha: 0.7 * (1 - p) };
+}
+
+/**
+ * 背景プロップのバリエーション選択(決定的ハッシュ)。
+ * 乱数ではなくワールドXから決めるので、リロードしても同じ並びになる。
+ */
+export function decoVariantIndex(worldX: number, poolSize: number): number {
+  if (poolSize <= 0) return 0;
+  const h = Math.sin(worldX * 12.9898) * 43758.5453;
+  const f = h - Math.floor(h); // 0〜1の決定的ハッシュ(シェーダの定番手法)
+  return Math.min(poolSize - 1, Math.floor(f * poolSize));
+}
+
+/** 背景プロップを左右反転するか(位置由来の決定的ハッシュ) */
+export function decoFlipX(worldX: number): boolean {
+  const h = Math.sin(worldX * 78.233) * 12543.21;
+  return h - Math.floor(h) < 0.5;
 }
 
 /**
