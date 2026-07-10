@@ -425,7 +425,7 @@ export class PlayScene implements Scene {
     }
     this.world.position.set(-this.camera.x + shakeX, shakeY);
     this.parallax.sync(this.camera.x);
-    this.terrain.sync(this.playerCenterX()); // 灯籠の接近点灯
+    this.terrain.sync(this.playerCenterX(), dt); // 灯籠: 触れたら点灯(以後消えない)
 
     // 描画への反映
     this.uiTime += dt;

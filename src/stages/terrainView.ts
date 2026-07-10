@@ -4,7 +4,7 @@
 // 灯籠の点灯(琥珀)は差し色演出なのでコード側で重ねる(SPEC 5.2)。
 import { Assets, Container, Graphics, Sprite, Texture, TilingSprite } from 'pixi.js';
 import { COLOR_KOHAKU, COLOR_SUMI_DARK, COLOR_WASHI, LOGICAL_HEIGHT } from '../core/constants';
-import { lanternGlowIntensity } from './parallax';
+import { advanceLanternLight, isLanternTouched } from './parallax';
 import { groundYAt, type StageData } from './stageData';
 
 // 視覚定数(手触り6.1の対象外)
@@ -27,8 +27,10 @@ async function tryLoad(url: string): Promise<Texture | null> {
 interface LanternNode {
   body: Container; // 仮表示Graphicsまたは画像スプライトの親
   glow: Container; // 琥珀の点灯(アルファを毎フレーム更新)
-  lit: Sprite | null; // 点灯差分画像(D-5)。消灯画像に重ね、接近でクロスフェード
+  lit: Sprite | null; // 点灯差分画像(D-5)。消灯画像に重ね、点灯時にクロスフェード
   worldX: number;
+  touched: boolean; // 一度触れたらtrue(以後消灯しない=チェックポイント)
+  lightProgress: number; // 点灯フェードの進行(0〜1)
 }
 
 export class TerrainView {
@@ -133,7 +135,14 @@ export class TerrainView {
 
       root.addChild(glow, body);
       this.lanternLayer.addChild(root);
-      this.lanterns.push({ body, glow, lit: null, worldX: prop.x });
+      this.lanterns.push({
+        body,
+        glow,
+        lit: null,
+        worldX: prop.x,
+        touched: false,
+        lightProgress: 0,
+      });
     }
   }
 
@@ -151,12 +160,13 @@ export class TerrainView {
     return g;
   }
 
-  /** プレイヤーの接近で灯籠を琥珀に点灯させる(毎フレーム) */
-  sync(playerX: number): void {
+  /** 触れた灯籠を琥珀に点灯させる(毎フレーム)。一度点いたら以後消えない */
+  sync(playerX: number, dt: number): void {
     for (const node of this.lanterns) {
-      const glow = lanternGlowIntensity(playerX, node.worldX);
-      node.glow.alpha = glow;
-      if (node.lit) node.lit.alpha = glow; // 消灯→点灯画像のクロスフェード
+      if (!node.touched && isLanternTouched(playerX, node.worldX)) node.touched = true;
+      node.lightProgress = advanceLanternLight(node.lightProgress, node.touched, dt);
+      node.glow.alpha = node.lightProgress;
+      if (node.lit) node.lit.alpha = node.lightProgress; // 消灯→点灯画像のクロスフェード
     }
   }
 
