@@ -17,9 +17,24 @@ import type { StageData } from './stageData';
 // 視覚定数(手触り6.1の対象外)
 const FAR_HEIGHT_RATIO = 0.55; // 遠景タイルの高さ(画面比)
 const FAR_ALPHA = 0.9;
-const MID_HEIGHT_RATIO = 0.5; // 竹の株の高さ(画面比)
 const MID_ALPHA = 0.75; // 中墨(キャラより薄く、遠景より濃く)
 const MID_ROOT_SINK = 10; // 根元を地面上面より少し下げて接地感を出す
+
+// 中景プロップのプール(D-2竹の株+D-6賑やかし)。ステージJSONの bamboo_cluster 配置点に
+// 位置由来の決定的ハッシュでどれかが出る。heightRatio は種別ごとの表示高さ(画面比)。
+// 画像を足したら art-inkcut.ps1 のステージ節にも加工行を足すこと
+const DECO_CANDIDATES: ReadonlyArray<{ file: string; heightRatio: number }> = [
+  { file: 'bamboo-mid-0.png', heightRatio: 0.5 },
+  { file: 'bamboo-mid-1.png', heightRatio: 0.5 },
+  { file: 'deco-thicket-0.png', heightRatio: 0.62 },
+  { file: 'deco-thicket-1.png', heightRatio: 0.62 },
+  { file: 'deco-rock-0.png', heightRatio: 0.22 },
+  { file: 'deco-pagoda-0.png', heightRatio: 0.32 },
+  { file: 'deco-pagoda-1.png', heightRatio: 0.38 },
+  { file: 'deco-fall-0.png', heightRatio: 0.6 },
+  { file: 'deco-fall-1.png', heightRatio: 0.6 },
+  { file: 'deco-fall-2.png', heightRatio: 0.6 },
+];
 
 /** 画像が無ければnull(未生成でもゲームは動かす。生成依頼は art_prompts.md 参照) */
 async function tryLoad(url: string): Promise<Texture | null> {
@@ -42,10 +57,9 @@ export class ParallaxView {
 
   private async load(stage: StageData): Promise<void> {
     const base = import.meta.env.BASE_URL;
-    const [far, bamboo0, bamboo1] = await Promise.all([
+    const [far, ...decoTextures] = await Promise.all([
       tryLoad(`${base}art/stage/bg-far.png`),
-      tryLoad(`${base}art/stage/bamboo-mid-0.png`),
-      tryLoad(`${base}art/stage/bamboo-mid-1.png`),
+      ...DECO_CANDIDATES.map((c) => tryLoad(`${base}art/stage/${c.file}`)),
     ]);
     if (this.destroyed) return;
 
@@ -58,16 +72,17 @@ export class ParallaxView {
       this.view.addChild(this.farTile);
     }
 
-    // バリエーションのプール。D-6の賑やかし画像(茂み・岩・滝・五輪塔など)が
-    // 増えたらここに足すと、位置由来の決定的ハッシュでランダムに散らばって出る
-    const pool = [bamboo0, bamboo1].filter((t): t is Texture => t !== null);
+    // 読み込めた画像だけでプールを作る(未生成分は自然に抜ける)
+    const pool = decoTextures
+      .map((tex, i) => (tex ? { tex, heightRatio: DECO_CANDIDATES[i].heightRatio } : null))
+      .filter((e): e is { tex: Texture; heightRatio: number } => e !== null);
     if (pool.length > 0) {
       const clusters = stage.props.filter((p) => p.type === 'bamboo_cluster');
       for (const p of clusters) {
-        const tex = pool[decoVariantIndex(p.x, pool.length)];
-        const s = new Sprite(tex);
+        const entry = pool[decoVariantIndex(p.x, pool.length)];
+        const s = new Sprite(entry.tex);
         s.anchor.set(0.5, 1); // 根元基準
-        const sc = (LOGICAL_HEIGHT * MID_HEIGHT_RATIO) / tex.height;
+        const sc = (LOGICAL_HEIGHT * entry.heightRatio) / entry.tex.height;
         s.scale.set(decoFlipX(p.x) ? -sc : sc, sc); // 左右反転もランダムで反復感を消す
         s.position.set(
           midPropLayerX(p.x, PARALLAX_MID, LOGICAL_WIDTH),

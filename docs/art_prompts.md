@@ -262,7 +262,7 @@ D-6e 五輪塔(古道の気配):
 | D-4 | 浮遊足場(a岩棚/b雲/c笹の葉/d瓦塀/e竹の幹から選定) | public/art/stage/platform-float.png | 採用案のみ透過切り抜き。乗る面が画像上端付近に来るように | 生成済み・**10案から選定待ち** |
 | D-5 | 灯籠(消灯) | public/art/stage/lantern.png | 左の1基を透過切り抜き | **配置済み**(2026-07-10) |
 | D-5 | 灯籠(点灯差分) | public/art/stage/lantern-lit.png | 右の1基を透過切り抜き(消灯と同サイズに揃える) | **配置済み**(2026-07-10) |
-| D-6a〜e | 背景の賑やかし(竹の茂み/岩/滝/霧/五輪塔) | 生成後に決定(コード対応が先) | 各プロップ単体。霧のみ横タイル | 未生成 |
+| D-6a〜e | 背景の賑やかし(竹の茂み/岩/滝/霧/五輪塔) | public/art/stage/deco-*.png(中景プール) | 各プロップ単体。霧のみ横タイル | **一部配置済み**(2026-07-10): 茂み2/岩1/滝3/五輪塔2。**霧(D-6d)のみ未生成** |
 
 > 画像が未配置でもゲームは従来の仮表示(濃墨の帯・板)で動く。配置すると次回起動から画像に切り替わる。
 
@@ -284,3 +284,5 @@ D-6e 五輪塔(古道の気配):
 | stage-ground-01/02 | 地面帯2案(D-3) | 2026-07-10 | assets/art/raw/stage-ground-01.png(根なし)/ -02-roots.png(根あり) | D-3プロンプト | 選定待ち |
 | stage-platform-* | 浮遊足場10案(D-4a岩棚×3 / b雲×2 / c笹の葉 / d瓦塀×3 / e竹の幹) | 2026-07-10 | assets/art/raw/stage-platform-{rock,cloud,leaf,wall,bamboo}-*.png | D-4a〜eプロンプト | 選定待ち |
 | stage-lantern-off/lit-01 | 灯籠 消灯+点灯差分(D-5) | 2026-07-10 | assets/art/raw/stage-lantern-off-01.png / -lit-01.png | D-5プロンプト(2基並べでなく別画像2枚で生成) | **採用**→lantern.png / lantern-lit.png。同じ切り出し窓で位置合わせ、点灯はkeepColorで琥珀保持 |
+| stage-deco-* | 背景の賑やかし8枚(D-6a茂み×2 / b岩×1 / c滝×3 / e五輪塔×2) | 2026-07-10 | assets/art/raw/stage-deco-{thicket,rock,fall,pagoda}-*.png | D-6a/b/c/eプロンプト | **採用**→deco-*.png。中景プール(parallaxViewのDECO_CANDIDATES)でランダム配置 |
+| stage-scene-fall-01〜03 | 滝+霧+五輪塔などの情景合成3枚 | 2026-07-10 | assets/art/raw/stage-scene-fall-*.png | D-6プロンプトから派生(Geminiが1枚に合成) | **未使用**(単体プロップでないため)。原本のみ保存 |

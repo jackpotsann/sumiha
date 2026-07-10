@@ -51,7 +51,9 @@ public static class InkCut {
           if (a < 0) a = 0; if (a > 1) a = 1;
           byte ab = (byte)(a * 255);
           alpha[y * w + x] = ab;
-          if (ab > 20) {
+          // トリミング範囲は「確かな墨」だけで決める(紙繊維の微ノイズで枠が広がり、
+          // アンカー基準の配置がずれるのを防ぐ。アルファ値自体はそのまま残る)
+          if (ab > 45) {
             if (x < minX) minX = x; if (x > maxX) maxX = x;
             if (y < minY) minY = y; if (y > maxY) maxY = y;
           }
@@ -99,6 +101,17 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 [InkCut]::Process("$raw\stage-lantern-lit-01.png", "$stage\lantern-lit.png", 0.30, 0.70, 0.10, 0.90, $false, $true)
 # ground-strip.png / platform-float.png は複数案(stage-ground-*/stage-platform-*)から
 # 達也さんの目視選定後にここへ追記する
+
+# D-6 背景の賑やかし(中景プールに入れてランダム配置。parallaxView の DECO_CANDIDATES と対応)
+[InkCut]::Process("$raw\stage-deco-thicket-01.png", "$stage\deco-thicket-0.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-deco-thicket-02.png", "$stage\deco-thicket-1.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-deco-rock-01.png", "$stage\deco-rock-0.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-deco-pagoda-01.png", "$stage\deco-pagoda-0.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-deco-pagoda-02.png", "$stage\deco-pagoda-1.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-deco-fall-01.png", "$stage\deco-fall-0.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-deco-fall-02.png", "$stage\deco-fall-1.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-deco-fall-03.png", "$stage\deco-fall-2.png", 0.0, 1.0)
+# stage-scene-fall-01〜03(情景合成)は単体プロップでないため未使用(原本のみ保存)
 
 if ($StageOnly) { exit 0 }
 
