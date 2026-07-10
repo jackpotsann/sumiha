@@ -105,10 +105,24 @@ public static class InkCut {
     }
   }
 
+  // 2つのアルファ面を相対シフト(rx,ry)で重ねたときの重なり量(位置合わせの評価値)
+  static long OverlapShift(byte[] a, byte[] b, int w, int h, int rx, int ry, int step) {
+    long s = 0;
+    for (int y = 0; y < h; y += step) {
+      int by = y + ry; if (by < 0 || by >= h) continue;
+      for (int x = 0; x < w; x += step) {
+        int bx = x + rx; if (bx < 0 || bx >= w) continue;
+        s += Math.Min(a[y * w + x], b[by * w + bx]);
+      }
+    }
+    return s;
+  }
+
   // HP「正」HUD(SPEC 7): Gemini製の書き順グリッド(1画→全画の累積をコマ割り)から
   // 状態画像(sei-state-1..count)と、被弾演出用の差分朱色版(sei-red-0..count-1)を作る。
-  // 同じ1枚から切るので筆致が揃い、差分=「その被弾で消える一画」だけが抽出される。
-  // 戻り値に各差分の重心(パネル内割合)を含める(ゲーム側の飛沫位置の実測値)。
+  // コマごとに字の位置が数px揺れるため、隣のコマとの重なりが最大になる平行移動で
+  // 全コマを最終コマに整列してから切り出す(HP変化で字がずれず、差分のゴーストも消える)。
+  // 戻り値に整列オフセットと各差分の重心(パネル内割合)を含める。
   public static string SplitSeiStates(string src, string dstDir, int cols, int rows, int count, int shuRgb) {
     using (var bmp = new Bitmap(src)) {
       int pw = bmp.Width / cols, ph = bmp.Height / rows;
@@ -132,6 +146,44 @@ public static class InkCut {
             a[y * pw + x] = (byte)(v * 255);
           }
         states[i] = a;
+      }
+
+      // 整列: 最終コマ(全画)を基準に、i を i+1 へ合わせる相対シフトを連鎖で積む。
+      // 粗探索(±40px・4px刻み・4px間引き)→精密(±4px・1px刻み)
+      var offX = new int[count + 1]; var offY = new int[count + 1];
+      string info = "";
+      for (int i = count - 1; i >= 1; i--) {
+        int bestX = 0, bestY = 0; long best = -1;
+        for (int dy = -40; dy <= 40; dy += 4)
+          for (int dx = -40; dx <= 40; dx += 4) {
+            long s = OverlapShift(states[i], states[i + 1], pw, ph, dx, dy, 4);
+            if (s > best) { best = s; bestX = dx; bestY = dy; }
+          }
+        int cx = bestX, cy = bestY;
+        for (int dy = cy - 4; dy <= cy + 4; dy++)
+          for (int dx = cx - 4; dx <= cx + 4; dx++) {
+            long s = OverlapShift(states[i], states[i + 1], pw, ph, dx, dy, 2);
+            if (s > best) { best = s; bestX = dx; bestY = dy; }
+          }
+        // states[i]の特徴が states[i+1] では +r の位置にある → iを基準系に置くには -r 読み
+        offX[i] = offX[i + 1] + bestX; offY[i] = offY[i + 1] + bestY;
+        info += " off" + i + "=(" + offX[i] + "," + offY[i] + ")";
+      }
+
+      // 整列済みアルファ(基準系): iの特徴は i+1 で +r の位置にある(=基準系での位置)。
+      // よって基準系の x にはソースの x - T を置く: aligned_i(x,y) = states[i](x - offX[i], y - offY[i])
+      var aligned = new byte[count + 1][];
+      aligned[0] = states[0];
+      for (int i = 1; i <= count; i++) {
+        var a = new byte[pw * ph];
+        for (int y = 0; y < ph; y++) {
+          int syRow = y - offY[i]; if (syRow < 0 || syRow >= ph) continue;
+          for (int x = 0; x < pw; x++) {
+            int sxCol = x - offX[i]; if (sxCol < 0 || sxCol >= pw) continue;
+            a[y * pw + x] = states[i][syRow * pw + sxCol];
+          }
+        }
+        aligned[i] = a;
         using (var o = new Bitmap(pw, ph, PixelFormat.Format32bppArgb)) {
           for (int y = 0; y < ph; y++)
             for (int x = 0; x < pw; x++) {
@@ -141,15 +193,15 @@ public static class InkCut {
           o.Save(System.IO.Path.Combine(dstDir, "sei-state-" + i + ".png"), ImageFormat.Png);
         }
       }
+
       int rr = (shuRgb >> 16) & 255, rg = (shuRgb >> 8) & 255, rb = shuRgb & 255;
-      string info = "";
       for (int i = 0; i < count; i++) {
         using (var o = new Bitmap(pw, ph, PixelFormat.Format32bppArgb)) {
           long cnt = 0, sx = 0, sy = 0;
           for (int y = 0; y < ph; y++)
             for (int x = 0; x < pw; x++) {
-              int d = states[i + 1][y * pw + x] - states[i][y * pw + x];
-              // 差分閾値25: パネル間のわずかな位置ずれによるゴースト輪郭を捨てる
+              int d = aligned[i + 1][y * pw + x] - aligned[i][y * pw + x];
+              // 差分閾値25: 整列後に残るわずかな縁のゴーストを捨てる
               if (d > 25) {
                 o.SetPixel(x, y, Color.FromArgb((byte)d, rr, rg, rb));
                 cnt++; sx += x; sy += y;

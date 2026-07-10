@@ -23,13 +23,13 @@ const STROKE_DEFS: ReadonlyArray<{ pts: ReadonlyArray<readonly [number, number]>
   ];
 
 // 画像版: 失った一画の中心(パネルに対する割合)。朱の飛沫の発生位置。
-// 0〜2,4はSplitSeiStatesの差分重心の実測値、3はゴースト混入のため目視補正
+// SplitSeiStates(整列後)の差分重心の実測値。③④は多少のゴースト混入を目視補正
 const IMG_CENTERS: ReadonlyArray<{ u: number; v: number }> = [
-  { u: 0.45, v: 0.22 }, // ①上の横画
-  { u: 0.52, v: 0.45 }, // ②中央の縦画
-  { u: 0.65, v: 0.44 }, // ③中の短い横画
-  { u: 0.3, v: 0.62 }, // ④左の短い縦画
-  { u: 0.53, v: 0.71 }, // ⑤下の横画
+  { u: 0.5, v: 0.23 }, // ①上の横画
+  { u: 0.52, v: 0.48 }, // ②中央の縦画
+  { u: 0.64, v: 0.44 }, // ③中の短い横画
+  { u: 0.34, v: 0.58 }, // ④左の短い縦画
+  { u: 0.53, v: 0.73 }, // ⑤下の横画
 ];
 
 // 視覚定数(手触り6.1の対象外)
@@ -41,8 +41,7 @@ const RED_FLASH_SEC = 0.4; // 失った一画が朱く見えている時間
 const BURST_COUNT = 6; // 朱の飛沫の粒数
 const BURST_SEC = 0.45;
 const BURST_SPEED = 90;
-const REWRITE_STROKE_SEC = 0.12; // 仮表示: 一画を書く時間
-const REWRITE_GAP_SEC = 0.14; // 次の画を書き始めるまでの間隔
+const REWRITE_FADE_SEC = 0.3; // 復活: 字全体が一斉にふっと書き戻る時間(SPEC 7 v1.3.6)
 
 interface Burst {
   x: number;
@@ -74,10 +73,6 @@ export class HpSeiHud {
     this.buildBrushFallback();
     this.view.addChild(this.burstFx);
     void this.loadImages();
-  }
-
-  private get useImages(): boolean {
-    return this.stateSprite !== null;
   }
 
   /** 仮表示: 筆致システムで「正」を組む(画像が読めたら差し替わる) */
@@ -164,6 +159,15 @@ export class HpSeiHud {
     }
   }
 
+  /** 黒画全体の不透明度(復活のふっと書き戻るフェードに使う) */
+  private setCharAlpha(alpha: number): void {
+    if (this.stateSprite) {
+      this.stateSprite.alpha = alpha;
+      return;
+    }
+    for (const b of this.brushBlack) b.view.alpha = alpha;
+  }
+
   /** 即時反映(開始時・即死時用)。アニメはすべて打ち切る */
   set(hp: number): void {
     this.lastHp = hp;
@@ -173,6 +177,7 @@ export class HpSeiHud {
     this.redTimers.fill(-1);
     if (this.redSprite) this.redSprite.visible = false;
     for (const r of this.brushRed) r.view.visible = false;
+    this.setCharAlpha(1);
     this.applyHp(hp);
   }
 
@@ -180,6 +185,7 @@ export class HpSeiHud {
   onDamaged(hp: number): void {
     this.lastHp = hp;
     this.rewriteT = -1; // 書き直し中の被弾は打ち切って現状のhpを正とする
+    this.setCharAlpha(1);
     this.applyHp(hp);
     if (hp < 0 || hp >= MAX_HP) return;
     this.redTimers[hp] = 0;
@@ -204,18 +210,12 @@ export class HpSeiHud {
     }
   }
 
-  /** 復活(HP全快): 一画ずつ書き直される(SPEC 7) */
+  /** 復活(HP全快): 字全体が一斉にふっと書き戻る(SPEC 7 v1.3.6) */
   rewrite(): void {
     this.lastHp = MAX_HP;
     this.rewriteT = 0;
-    if (this.stateSprite) {
-      this.stateSprite.visible = false; // 0画から書き始める
-      return;
-    }
-    for (const b of this.brushBlack) {
-      b.view.visible = false;
-      b.setProgress(0);
-    }
+    this.applyHp(MAX_HP);
+    this.setCharAlpha(0); // syncのフェードで一斉に浮かび上がる
   }
 
   /** アニメの進行(毎フレーム) */
@@ -250,25 +250,12 @@ export class HpSeiHud {
       this.burstFx.circle(b.x, b.y, 2.4 * fade + 0.6).fill({ color: COLOR_SHU, alpha: fade });
     }
 
-    // 書き直し: 一画ずつ順に書く
+    // 復活の書き戻り: 全画が一斉にふっと浮かび上がる(SPEC 7 v1.3.6)
     if (this.rewriteT >= 0) {
       this.rewriteT += dt;
-      if (this.useImages) {
-        // 状態画像をコマ送り(1画→5画)
-        const idx = Math.floor(this.rewriteT / REWRITE_GAP_SEC) + 1;
-        this.applyHp(Math.min(MAX_HP, idx));
-        if (idx >= MAX_HP) this.rewriteT = -1;
-      } else {
-        let allDone = true;
-        for (let i = 0; i < MAX_HP; i++) {
-          const p = (this.rewriteT - i * REWRITE_GAP_SEC) / REWRITE_STROKE_SEC;
-          const clamped = Math.min(1, Math.max(0, p));
-          this.brushBlack[i].view.visible = clamped > 0.02;
-          this.brushBlack[i].setProgress(clamped);
-          if (clamped < 1) allDone = false;
-        }
-        if (allDone) this.rewriteT = -1;
-      }
+      const alpha = Math.min(1, this.rewriteT / REWRITE_FADE_SEC);
+      this.setCharAlpha(alpha);
+      if (alpha >= 1) this.rewriteT = -1;
     }
   }
 
