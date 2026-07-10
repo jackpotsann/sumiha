@@ -3,11 +3,13 @@
 // Phase 2 Step C: 横スクロール対応のため、ステージ全幅を1280px幅のタイルに分割し
 // 世界座標で焼き込む(1枚の巨大RTはモバイルGPUの最大テクスチャサイズを超えるため)。
 // タイルは染みが最初に落ちた時に遅延生成する(空のタイルはVRAMを使わない)。
-// 上限超過時は全タイルに和紙色の薄膜を重ねてフェード — 個別の染みは追跡せず、
-// 「古い染みほど累積して薄くなる」近似(パフォーマンス対策)。
+// 上限超過時は全タイルの染みのアルファをerase合成で少し削ってフェード — 個別の染みは
+// 追跡せず「古い染みほど累積して薄くなる」近似(パフォーマンス対策)。
+// 注意: 和紙色の上塗りでフェードすると透明部分まで膜が積もり、背景層(パララックス・
+// 地形)を覆い隠してしまう(2026-07-10のバグ)。必ずアルファを削る方式にすること。
 import { Container, Graphics, RenderTexture, Sprite } from 'pixi.js';
 import type { Renderer } from 'pixi.js';
-import { COLOR_SUMI_DARK, COLOR_WASHI, LOGICAL_WIDTH } from '../core/constants';
+import { COLOR_SUMI_DARK, LOGICAL_WIDTH } from '../core/constants';
 import type { LandedDrop } from './inkSplatter';
 
 const TILE_WIDTH = LOGICAL_WIDTH; // タイル1枚=論理画面幅(最大テクスチャサイズに収まる)
@@ -108,15 +110,15 @@ export class InkStainLayer {
     return tile;
   }
 
-  /** 全タイルを和紙色でわずかに薄める(古い染みから消えていく近似) */
+  /** 全タイルの染みのアルファをわずかに削る(古い染みから消えていく近似) */
   private fade(): void {
     this.brush.clear();
-    this.brush
-      .rect(0, 0, TILE_WIDTH, this.height)
-      .fill({ color: COLOR_WASHI, alpha: FADE_ALPHA });
+    this.brush.blendMode = 'erase'; // 上塗りではなくアルファを削る(透明部分は透明のまま)
+    this.brush.rect(0, 0, TILE_WIDTH, this.height).fill({ color: 0xffffff, alpha: FADE_ALPHA });
     for (const [, tile] of this.tiles) {
       this.renderer.render({ container: this.brush, target: tile.texture, clear: false });
     }
+    this.brush.blendMode = 'normal'; // 次のbakeに影響させない
     // 全部は消えないので、カウンタを一部戻して次のフェードまで間隔を空ける
     this.bakedCount = Math.floor(STAIN_FADE_THRESHOLD * 0.7);
   }
