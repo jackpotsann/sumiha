@@ -298,10 +298,12 @@ New-Item -ItemType Directory -Force $ui | Out-Null
 
 # クリア演出の書「制圧」(D-9、2026-07-11。文言は後で差し替わる可能性あり)
 [InkCut]::Process("$raw\ui-clear-seiatsu-01.png", "$ui\clear-word.png", 0.0, 1.0)
-# クリア演出の下線の一筆(D-9b)。生成が届いたら自動で処理される(未着ならスキップ)
-if (Test-Path "$raw\ui-clear-stroke-01.png") {
-  [InkCut]::Process("$raw\ui-clear-stroke-01.png", "$ui\clear-stroke.png", 0.0, 1.0)
-}
+# クリア演出の下線の一筆(D-9b、採用4種をランダム表示)。
+# 不採用(原本のみ保存): -05-wave(うねりが大きく下線枠に収まらない)/ -06-splash(同)
+[InkCut]::Process("$raw\ui-clear-stroke-01.png", "$ui\clear-stroke-0.png", 0.0, 1.0)
+[InkCut]::Process("$raw\ui-clear-stroke-02.png", "$ui\clear-stroke-1.png", 0.0, 1.0)
+[InkCut]::Process("$raw\ui-clear-stroke-03.png", "$ui\clear-stroke-2.png", 0.0, 1.0)
+[InkCut]::Process("$raw\ui-clear-stroke-04.png", "$ui\clear-stroke-3.png", 0.0, 1.0)
 
 if ($StageOnly) { exit 0 }
 

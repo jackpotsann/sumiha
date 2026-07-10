@@ -204,7 +204,7 @@ export class PlayScene implements Scene {
   private clearOverlay: Container | null = null;
   private clearStroke: BrushStrokeView | null = null;
   private clearWordTex: Texture | null = null; // クリアの書「制圧」(D-9、非同期ロード)
-  private clearStrokeTex: Texture | null = null; // 下線の一筆(D-9b、非同期ロード)
+  private clearStrokeTexs: Texture[] = []; // 下線の一筆プール(D-9b×4、クリアごとにランダム)
   private clearWordView: Container | null = null; // 書のラッパー(スケール・アルファ演出用)
   private clearStrokeSprite: Sprite | null = null; // 画像版の一筆(マスク掃引で書かれる)
   private clearStrokeMask: Graphics | null = null;
@@ -269,11 +269,16 @@ export class PlayScene implements Scene {
     } catch {
       this.clearWordTex = null; // 未生成は想定内
     }
-    try {
-      this.clearStrokeTex = await Assets.load<Texture>(`${base}art/ui/clear-stroke.png`);
-    } catch {
-      this.clearStrokeTex = null; // 未生成は想定内(D-9b生成待ち)
-    }
+    const loaded = await Promise.all(
+      [0, 1, 2, 3].map(async (i) => {
+        try {
+          return await Assets.load<Texture>(`${base}art/ui/clear-stroke-${i}.png`);
+        } catch {
+          return null; // 未生成は想定内(読めた分だけプールになる)
+        }
+      }),
+    );
+    this.clearStrokeTexs = loaded.filter((t): t is Texture => t !== null);
   }
 
   /** Gemini製の斬撃軌跡テクスチャ(SPEC 5.8)。読み込み完了までは飛沫とSEのみで振れる */
@@ -741,13 +746,17 @@ export class PlayScene implements Scene {
   /** クリア仮演出: 一筆が勢いよく書かれ、書「制圧」がドンと現れる。本演出(落款)はPhase 3 */
   private buildClearOverlay(): void {
     const overlay = new Container();
-    // 下線の一筆(書の下をくぐる)。Gemini製(D-9b)があれば画像をマスク掃引で
-    // 「書き」、無ければ筆致システムのsetProgressで代用
-    if (this.clearStrokeTex) {
-      const s = new Sprite(this.clearStrokeTex);
+    // 下線の一筆(書の下をくぐる)。Gemini製(D-9b)のプールからランダムに1本選び
+    // マスク掃引で「書く」。未配置なら筆致システムのsetProgressで代用
+    const strokeTex =
+      this.clearStrokeTexs.length > 0
+        ? this.clearStrokeTexs[Math.floor(Math.random() * this.clearStrokeTexs.length)]
+        : null;
+    if (strokeTex) {
+      const s = new Sprite(strokeTex);
       s.anchor.set(0, 0.5);
       s.position.set(60, 452);
-      s.scale.set((CLEAR_STROKE_END.x + 60 - 60) / this.clearStrokeTex.width);
+      s.scale.set((CLEAR_STROKE_END.x + 60 - 60) / strokeTex.width);
       const mask = new Graphics();
       s.mask = mask;
       this.clearStrokeSprite = s;

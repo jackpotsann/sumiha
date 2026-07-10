@@ -379,3 +379,4 @@ D-9b 下線の一筆(クリア演出の下線もGemini化。達也さん要望 2
 | ui-sei-01 | HP「正」HUD(D-8) | 2026-07-10 | assets/art/raw/ui-sei-01.png | D-8プロンプト | **不採用**(原本のみ保存)。単画像の5画分割で動いたが、達也さんが書き順グリッドの生成に成功したためD-8改へ移行 |
 | ui-sei-02-grid | HP「正」HUD(D-8改、書き順グリッド3×2) | 2026-07-10 | assets/art/raw/ui-sei-02-grid.png | D-8プロンプト+「1画→5画の累積を6コマのグリッドで」(達也さん工夫) | **採用**→public/art/ui/sei-state-1〜5.png+sei-red-0〜4.png(SplitSeiStatesで状態5枚+隣接差分の朱色5枚に分割)。HPに応じた状態スワップ方式。完成コマの画数分割案は「切り口が不自然」で不採用(423f069→revert) |
 | ui-clear-seiatsu-01 | クリア演出の書「制圧」(D-9) | 2026-07-11 | assets/art/raw/ui-clear-seiatsu-01.png | D-9プロンプト | **採用**→public/art/ui/clear-word.png。クリア時に一筆の下線+書がドンと現れる演出。文言は後で差し替わる可能性あり |
+| ui-clear-stroke-01〜06 | クリア下線の一筆6案(D-9b) | 2026-07-11 | assets/art/raw/ui-clear-stroke-0[1-6]*.png | D-9bプロンプト | **4種採用**(01/02=太い一筆、03=細い流線、04=S字の払い)→clear-stroke-0〜3.png、クリアごとにランダム表示。**保留**: 05-wave/-06-splash(うねり・飛沫が大きく下線枠に収まらない。別演出での再利用候補) |
