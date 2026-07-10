@@ -112,3 +112,58 @@ describe('墨足軽の攻撃サイクル(SPEC 6.4 v1.3.3)', () => {
     expect(e.ashigaruAction).toBe('cooldown');
   });
 });
+
+describe('竹槍兵(SPEC 6.4: 間合いを取り突き)', () => {
+  it('遠いと近づき、近すぎると下がる(間合い管理)', () => {
+    const far = new Enemy('yari', 1000, GROUND_Y);
+    advance(far, SPAWN_DURATION + FIXED_DT);
+    const x0 = far.x;
+    advance(far, 0.4, ctx({ playerX: 200 })); // 距離800 > 250
+    expect(far.x).toBeLessThan(x0); // 接近
+    expect(far.facing).toBe(-1);
+
+    const near = new Enemy('yari', 300, GROUND_Y);
+    advance(near, SPAWN_DURATION + FIXED_DT);
+    const x1 = near.x;
+    advance(near, 0.3, ctx({ playerX: 200 })); // 距離100 < 170
+    expect(near.x).toBeGreaterThan(x1); // 後退(プレイヤーと逆へ)
+  });
+
+  it('間合いの帯に入ると溜め→引き絞り→突き→隙→構えに戻る', () => {
+    const e = new Enemy('yari', 410, GROUND_Y); // 距離210=好みの間合い
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    expect(e.yariAction).toBe('keep');
+    advance(e, 0.55); // keepBeforeAttack 0.5s
+    expect(e.yariAction).toBe('windup');
+    expect(e.spearHitbox()).toBeNull(); // 予備動作中は槍判定なし
+    advance(e, 0.55); // windup 0.5s
+    expect(e.yariAction).toBe('thrust');
+    advance(e, 0.25); // thrust 0.22s
+    expect(e.yariAction).toBe('cooldown');
+    advance(e, 1.25); // cooldown 1.2s
+    expect(e.yariAction).toBe('keep');
+  });
+
+  it('突き中だけ前方に槍判定が伸び、踏み込みで前進する', () => {
+    const e = new Enemy('yari', 410, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    advance(e, 0.55 + 0.55); // 溜め→引き絞りを終えて突きへ
+    expect(e.yariAction).toBe('thrust');
+    const spear = e.spearHitbox();
+    expect(spear).not.toBeNull();
+    // 左向き(プレイヤーは左)なので槍は体より左へ伸びる
+    expect(spear!.x + spear!.w).toBeLessThanOrEqual(e.x - e.w / 2 + 1);
+    const x0 = e.x;
+    advance(e, 0.1);
+    expect(e.x).toBeLessThan(x0); // 左へ踏み込む
+  });
+
+  it('突き以外(構え・隙)では槍判定がない', () => {
+    const e = new Enemy('yari', 410, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    expect(e.spearHitbox()).toBeNull(); // keep
+    advance(e, 0.55 + 0.55 + 0.25); // cooldownまで進める
+    expect(e.yariAction).toBe('cooldown');
+    expect(e.spearHitbox()).toBeNull();
+  });
+});

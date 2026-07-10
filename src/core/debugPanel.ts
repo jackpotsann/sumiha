@@ -44,6 +44,7 @@ export class DebugPanel {
     // チェックボックス(CLAUDE.md: 当たり判定の可視化・無敵チート)
     this.root.appendChild(this.buildCheckbox('showHitboxes', '当たり判定を表示'));
     this.root.appendChild(this.buildCheckbox('invincible', '無敵'));
+    this.root.appendChild(this.buildCheckbox('spawnYari', '竹槍兵を湧かせる(入れ直すたび1体)'));
 
     parent.appendChild(this.root);
   }

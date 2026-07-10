@@ -342,6 +342,11 @@ New-Item -ItemType Directory -Force $enemy | Out-Null
 [InkCut]::Process("$raw\enemy-crow-01.png", "$enemy\crow-up.png",   0.00, 0.36)
 [InkCut]::Process("$raw\enemy-crow-01.png", "$enemy\crow-mid.png",  0.36, 0.68)
 [InkCut]::Process("$raw\enemy-crow-01.png", "$enemy\crow-dive.png", 0.68, 1.00)
+# 竹槍兵4ポーズ(2026-07-11、D-10)。境界は墨量の谷の実測(槍が隣の列に少し食い込むのは許容)
+[InkCut]::Process("$raw\enemy-yari-01.png", "$enemy\yari-idle.png",   0.00, 0.30)
+[InkCut]::Process("$raw\enemy-yari-01.png", "$enemy\yari-walk.png",   0.30, 0.46)
+[InkCut]::Process("$raw\enemy-yari-01.png", "$enemy\yari-windup.png", 0.46, 0.66)
+[InkCut]::Process("$raw\enemy-yari-01.png", "$enemy\yari-thrust.png", 0.66, 1.00)
 
 # 飛沫の粒シート: 4列×3行の格子を1粒ずつ切り出す
 for ($r = 0; $r -lt 3; $r++) {

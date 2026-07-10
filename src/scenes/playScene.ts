@@ -55,7 +55,7 @@ const SPAWN_GROUP_SPACING = 70; // count>1のとき横に並べる間隔(SPEC 6.
 const CROW_TRAIL_INTERVAL = 0.12; // 飛行軌跡の飛沫間隔(SPEC 5.7)
 
 // 撃破時の飛沫量スケール(敵の強さに応じて派手に)。新しい敵はここに追加する
-const DEATH_SPLATTER_SCALE: Record<EnemyKind, number> = { ashigaru: 1.2, crow: 0.8 };
+const DEATH_SPLATTER_SCALE: Record<EnemyKind, number> = { ashigaru: 1.2, crow: 0.8, yari: 1.2 };
 
 // 死亡→残機消費→チェックポイント復活。残機切れは書き損じ→ステージ最初から(SPEC 6.5)
 const RESPAWN_DELAY = 1.6; // 死亡演出を見せてから復活(または書き損じ開始)までの秒数
@@ -477,6 +477,11 @@ export class PlayScene implements Scene {
       this.updateCombat();
       // 死亡中は増援を止める(復活直後に敵が密集するのを防ぐ)
       if (this.fsm.state !== 'dead') this.updateStageSpawns();
+      // デバッグ: パネルのチェックで竹槍兵を1体湧かせる(S2実装前の動作確認用)
+      if (debugFlags.spawnYari) {
+        debugFlags.spawnYari = false;
+        this.spawnEnemy('yari', clamp(this.playerCenterX() + 420, 60, this.stageData.width - 60));
+      }
       this.checkClearTrigger();
     } else {
       this.updateClear(dt);
@@ -627,7 +632,10 @@ export class PlayScene implements Scene {
       };
       for (const e of this.enemies) {
         const hb = e.hitbox();
-        if (!hb || !aabbOverlap(pRect, hb)) continue;
+        const spear = e.spearHitbox(); // 竹槍兵の突き(SPEC 6.4)。本体とは別判定
+        const touched =
+          (hb !== null && aabbOverlap(pRect, hb)) || (spear !== null && aabbOverlap(pRect, spear));
+        if (!touched) continue;
         const result = this.fsm.applyHit(tuning);
         if (result !== 'ignored') {
           // 被弾の飛沫(後方へ弾ける)
@@ -994,6 +1002,10 @@ export class PlayScene implements Scene {
     for (const e of this.enemies) {
       const hb = e.hitbox();
       if (hb) g.rect(hb.x, hb.y, hb.w, hb.h).stroke({ width: 1, color: COLOR_SHU, alpha: 0.6 });
+      const spear = e.spearHitbox();
+      if (spear) {
+        g.rect(spear.x, spear.y, spear.w, spear.h).stroke({ width: 1, color: COLOR_SHU, alpha: 0.6 });
+      }
     }
   }
 

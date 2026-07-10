@@ -13,9 +13,15 @@ const PUDDLE_END = 0.4;
 const DROP_START_HEIGHT = 90;
 
 // 種類ごとの見た目の大きさ(論理px)。敵の強さ・格に応じてここで差を付ける
-const VISUAL_HEIGHT: Record<EnemyKind, number> = { ashigaru: 95, crow: 64 };
+const VISUAL_HEIGHT: Record<EnemyKind, number> = { ashigaru: 95, crow: 64, yari: 102 };
 // 元画像の向き(-1=左向き, 1=右向き)。シートごとに揺れるため種類単位で補正
-const BASE_FACING: Record<EnemyKind, -1 | 1> = { ashigaru: -1, crow: 1 };
+const BASE_FACING: Record<EnemyKind, -1 | 1> = { ashigaru: -1, crow: 1, yari: 1 };
+// スケールの基準ポーズ(ポーズごとに画像高さが違うため、種類ごとに固定の基準で正規化)
+const REF_POSE: Record<EnemyKind, string> = {
+  ashigaru: 'ashigaru-walk',
+  crow: 'crow-mid',
+  yari: 'yari-idle',
+};
 
 /** 出現の立ち上がり: 少し行き過ぎてから戻る(墨だまりから「にゅっ」と生える感) */
 function easeOutBack(p: number): number {
@@ -33,6 +39,10 @@ const FILES = [
   'crow-up',
   'crow-mid',
   'crow-dive',
+  'yari-idle',
+  'yari-walk',
+  'yari-windup',
+  'yari-thrust',
 ];
 
 // テクスチャは全EnemyViewで共有(最初のビュー生成時に1回だけロード)
@@ -67,7 +77,7 @@ export class EnemyView {
     const tex = textures?.get(this.pickPose());
     // スケールは基準ポーズで固定する(ポーズごとに画像の高さが違うため、
     // ポーズ自身の高さで正規化すると武器を掲げた絵ほど体が縮んでしまう)
-    const ref = textures?.get(e.kind === 'ashigaru' ? 'ashigaru-walk' : 'crow-mid');
+    const ref = textures?.get(REF_POSE[e.kind]);
     if (!tex || !ref) return; // ロード完了までは出現演出(雫・墨だまり)だけが見える
     if (this.sprite.texture !== tex) this.sprite.texture = tex;
     const s = VISUAL_HEIGHT[e.kind] / ref.height;
@@ -108,6 +118,13 @@ export class EnemyView {
       if (a === 'slash') return 'ashigaru-slash';
       if (a === 'cooldown') return 'ashigaru-idle'; // 斬った後の隙
       return 'ashigaru-walk';
+    }
+    if (e.kind === 'yari') {
+      if (e.state === 'spawning') return 'yari-idle';
+      const a = e.yariAction;
+      if (a === 'windup') return 'yari-windup';
+      if (a === 'thrust') return 'yari-thrust';
+      return e.isStepping ? 'yari-walk' : 'yari-idle'; // 間合い管理中・隙は構え/歩き
     }
     if (e.flightMode === 'dive') return 'crow-dive';
     // 羽ばたき: 2ポーズをコマ送りで交互に
