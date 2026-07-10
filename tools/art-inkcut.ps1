@@ -123,7 +123,9 @@ public static class InkCut {
   // コマごとに字の位置が数px揺れるため、隣のコマとの重なりが最大になる平行移動で
   // 全コマを最終コマに整列してから切り出す(HP変化で字がずれず、差分のゴーストも消える)。
   // 戻り値に整列オフセットと各差分の重心(パネル内割合)を含める。
-  public static string SplitSeiStates(string src, string dstDir, int cols, int rows, int count, int shuRgb) {
+  // nudge = [コマ番号, dx, dy] の繰り返し。自動整列が筆形の違いに引っ張られて
+  // 残ったズレを目視・実測で微調整する(dx負=左へ動かす)
+  public static string SplitSeiStates(string src, string dstDir, int cols, int rows, int count, int shuRgb, double[] nudge = null) {
     using (var bmp = new Bitmap(src)) {
       int pw = bmp.Width / cols, ph = bmp.Height / rows;
       var states = new byte[count + 1][]; // [0]=空(0画)
@@ -167,8 +169,14 @@ public static class InkCut {
           }
         // states[i]の特徴が states[i+1] では +r の位置にある → iを基準系に置くには -r 読み
         offX[i] = offX[i + 1] + bestX; offY[i] = offY[i + 1] + bestY;
-        info += " off" + i + "=(" + offX[i] + "," + offY[i] + ")";
       }
+      if (nudge != null)
+        for (int k = 0; k + 2 < nudge.Length; k += 3) {
+          int idx = (int)nudge[k];
+          // aligned(x)=src(x-off) なのでコンテンツは +off 方向へ動く。「dx正=右へ」
+          offX[idx] += (int)nudge[k + 1]; offY[idx] += (int)nudge[k + 2];
+        }
+      for (int i = 1; i <= count; i++) info += " off" + i + "=(" + offX[i] + "," + offY[i] + ")";
 
       // 整列済みアルファ(基準系): iの特徴は i+1 で +r の位置にある(=基準系での位置)。
       // よって基準系の x にはソースの x - T を置く: aligned_i(x,y) = states[i](x - offX[i], y - offY[i])
@@ -285,7 +293,8 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 # ui-sei-02-grid.png の採用に伴い置き換え(git履歴 7cd61a5 参照)
 $ui = Join-Path $root 'public\art\ui'
 New-Item -ItemType Directory -Force $ui | Out-Null
-[InkCut]::SplitSeiStates("$raw\ui-sei-02-grid.png", $ui, 3, 2, 5, 0xb0342b)
+# nudge: 3コマ目(2回目被弾の表示)が自動整列後も右に約20px残った(上横画の重心実測489 vs 469)
+[InkCut]::SplitSeiStates("$raw\ui-sei-02-grid.png", $ui, 3, 2, 5, 0xb0342b, [double[]]@(3, -20, 0))
 
 if ($StageOnly) { exit 0 }
 
