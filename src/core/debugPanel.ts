@@ -15,6 +15,11 @@ const PANEL_STYLE = [
   'font:12px/1.6 monospace',
   'border-radius:4px',
   'user-select:none',
+  // 項目が増えて画面からはみ出すため、画面内に収めて縦スクロール(達也さん指摘 2026-07-11)
+  'max-height:calc(100vh - 16px)',
+  'overflow-y:auto',
+  'box-sizing:border-box',
+  'overscroll-behavior:contain',
 ].join(';');
 
 export class DebugPanel {
