@@ -204,7 +204,10 @@ export class PlayScene implements Scene {
   private clearOverlay: Container | null = null;
   private clearStroke: BrushStrokeView | null = null;
   private clearWordTex: Texture | null = null; // クリアの書「制圧」(D-9、非同期ロード)
+  private clearStrokeTex: Texture | null = null; // 下線の一筆(D-9b、非同期ロード)
   private clearWordView: Container | null = null; // 書のラッパー(スケール・アルファ演出用)
+  private clearStrokeSprite: Sprite | null = null; // 画像版の一筆(マスク掃引で書かれる)
+  private clearStrokeMask: Graphics | null = null;
   private clearFx: Graphics | null = null; // 一筆の書き終わりの飛沫
   private groundStrokes: BrushStrokeView[] = [];
   private groundScratchiness = -1; // スライダー変更検知用
@@ -258,14 +261,18 @@ export class PlayScene implements Scene {
     void this.loadClearWord();
   }
 
-  /** クリアの書「制圧」(D-9)。未配置ならフォント表示にフォールバック */
+  /** クリアの書「制圧」(D-9)と下線の一筆(D-9b)。未配置なら手続き描画にフォールバック */
   private async loadClearWord(): Promise<void> {
+    const base = import.meta.env.BASE_URL;
     try {
-      this.clearWordTex = await Assets.load<Texture>(
-        `${import.meta.env.BASE_URL}art/ui/clear-word.png`,
-      );
+      this.clearWordTex = await Assets.load<Texture>(`${base}art/ui/clear-word.png`);
     } catch {
       this.clearWordTex = null; // 未生成は想定内
+    }
+    try {
+      this.clearStrokeTex = await Assets.load<Texture>(`${base}art/ui/clear-stroke.png`);
+    } catch {
+      this.clearStrokeTex = null; // 未生成は想定内(D-9b生成待ち)
     }
   }
 
@@ -734,26 +741,39 @@ export class PlayScene implements Scene {
   /** クリア仮演出: 一筆が勢いよく書かれ、書「制圧」がドンと現れる。本演出(落款)はPhase 3 */
   private buildClearOverlay(): void {
     const overlay = new Container();
-    // 下線の一筆(書の下をくぐる)。setProgressで左から書かれる
-    const geo = buildStroke(
-      [
-        { x: 60, y: 455 },
-        { x: 420, y: 443 },
-        { x: 840, y: 461 },
-        { x: CLEAR_STROKE_END.x, y: CLEAR_STROKE_END.y },
-      ],
-      {
-        seed: 11,
-        baseWidth: 46,
-        entry: 'sharp',
-        exit: 'harai',
-        scratchiness: tuning.strokeScratchiness,
-        wobble: 0.6,
-        samples: 128,
-      },
-    );
-    this.clearStroke = new BrushStrokeView(geo);
-    this.clearStroke.setProgress(0);
+    // 下線の一筆(書の下をくぐる)。Gemini製(D-9b)があれば画像をマスク掃引で
+    // 「書き」、無ければ筆致システムのsetProgressで代用
+    if (this.clearStrokeTex) {
+      const s = new Sprite(this.clearStrokeTex);
+      s.anchor.set(0, 0.5);
+      s.position.set(60, 452);
+      s.scale.set((CLEAR_STROKE_END.x + 60 - 60) / this.clearStrokeTex.width);
+      const mask = new Graphics();
+      s.mask = mask;
+      this.clearStrokeSprite = s;
+      this.clearStrokeMask = mask;
+      overlay.addChild(s, mask);
+    } else {
+      const geo = buildStroke(
+        [
+          { x: 60, y: 455 },
+          { x: 420, y: 443 },
+          { x: 840, y: 461 },
+          { x: CLEAR_STROKE_END.x, y: CLEAR_STROKE_END.y },
+        ],
+        {
+          seed: 11,
+          baseWidth: 46,
+          entry: 'sharp',
+          exit: 'harai',
+          scratchiness: tuning.strokeScratchiness,
+          wobble: 0.6,
+          samples: 128,
+        },
+      );
+      this.clearStroke = new BrushStrokeView(geo);
+      this.clearStroke.setProgress(0);
+    }
 
     // 書「制圧」(D-9)。画像が未配置ならフォントで代用
     const word = new Container();
@@ -775,7 +795,8 @@ export class PlayScene implements Scene {
     this.clearWordView = word;
 
     this.clearFx = new Graphics();
-    overlay.addChild(this.clearStroke.view, word, this.clearFx);
+    if (this.clearStroke) overlay.addChild(this.clearStroke.view); // 仮表示の一筆のみ
+    overlay.addChild(word, this.clearFx);
     this.clearOverlay = overlay;
     this.container.addChild(overlay);
   }
@@ -786,9 +807,17 @@ export class PlayScene implements Scene {
     const elapsed = CLEAR_RESTART_DELAY - this.clearTimer;
 
     // 一筆が勢いよく書かれる(ease-out: 速く走って抜く)
-    if (this.clearStroke) {
-      const p = Math.min(1, elapsed / CLEAR_STROKE_WRITE_SEC);
-      this.clearStroke.setProgress(1 - (1 - p) ** 3);
+    const strokeP = 1 - (1 - Math.min(1, elapsed / CLEAR_STROKE_WRITE_SEC)) ** 3;
+    if (this.clearStrokeSprite && this.clearStrokeMask) {
+      // 画像版: マスク矩形を左から右へ掃引して「書く」
+      const w = this.clearStrokeSprite.width;
+      const h = this.clearStrokeSprite.height;
+      this.clearStrokeMask
+        .clear()
+        .rect(40, 452 - h, (w + 40) * strokeP, h * 2)
+        .fill(0xffffff);
+    } else {
+      this.clearStroke?.setProgress(strokeP);
     }
 
     // 書き終わりの飛沫: 抜き先から扇状に散って消える(経過時間から毎フレーム描き直す)
@@ -837,6 +866,8 @@ export class PlayScene implements Scene {
     this.clearStroke?.destroy();
     this.clearStroke = null;
     this.clearWordView = null; // overlayの子なのでまとめて破棄される
+    this.clearStrokeSprite = null;
+    this.clearStrokeMask = null;
     this.clearFx = null;
     this.clearOverlay.destroy({ children: true });
     this.clearOverlay = null;
