@@ -35,6 +35,7 @@ import { advanceCheckpointX, groundYAt, parseStage } from '../stages/stageData';
 import type { StageData } from '../stages/stageData';
 import { TerrainView } from '../stages/terrainView';
 import { ChargeGauge } from '../ui/chargeGauge';
+import { HpSeiHud } from '../ui/hpSei';
 import { InkLivesHud } from '../ui/inkLives';
 
 const SPLATTER_CAPACITY = 2000; // SPEC 9: 同時パーティクル上限
@@ -183,6 +184,7 @@ export class PlayScene implements Scene {
   private readonly chargeGauge = new ChargeGauge();
   private lives = LIVES_MAX; // 残機(SPEC 6.5)。純ロジックは core/lives.ts
   private pendingMiswrite = false; // 残機切れ死亡→書き損じ演出待ち
+  private readonly hpHud = new HpSeiHud(); // HP「正」HUD(SPEC 7)
   private readonly livesHud = new InkLivesHud(); // 墨玉HUD(SPEC 7)
   private readonly miswrite = new MiswriteView(); // 書き損じ演出(画面固定)
   private shakeTimer = 0; // 一閃の画面振動の残り秒数
@@ -236,6 +238,7 @@ export class PlayScene implements Scene {
       this.world,
       frame,
       this.chargeGauge.view,
+      this.hpHud.view,
       this.livesHud.view,
       this.miswrite.view, // 書き損じは最前面(UIごと墨で覆う)
     );
@@ -348,6 +351,7 @@ export class PlayScene implements Scene {
       this.fsm.kill();
       this.respawnTimer = RESPAWN_DELAY;
       this.consumeLife(); // 落下死も残機を消費(SPEC 6.5)
+      this.hpHud.set(0); // 即死はHPを介さないため表示だけ空にする
     }
 
     // 着地の瞬間: 落下の勢いに応じて足元から飛沫(SPEC 5.4)
@@ -475,6 +479,7 @@ export class PlayScene implements Scene {
     this.playerSprite.sync(dt, this.player, this.fsm);
     for (const [, view] of this.enemyViews) view.sync();
     this.splatterView.draw(this.splatter.particles);
+    this.hpHud.sync(dt); // 「正」の朱の弾け・書き直しアニメ
     this.livesHud.sync(dt); // 墨玉の雫アニメ
     this.miswrite.update(dt); // 書き損じ演出(非再生時は何もしない)
     this.drawHitboxes();
@@ -493,6 +498,7 @@ export class PlayScene implements Scene {
     this.parallax.destroy();
     this.terrain.destroy();
     this.chargeGauge.destroy();
+    this.hpHud.destroy();
     this.livesHud.destroy();
     this.miswrite.destroy();
     this.splatterView.destroy();
@@ -601,6 +607,7 @@ export class PlayScene implements Scene {
             count: 8,
             spread: 1.2,
           });
+          this.hpHud.onDamaged(this.fsm.hp); // 「正」の一画が朱く弾ける(SPEC 7)
           if (result === 'dead') this.onPlayerDied();
           break;
         }
@@ -644,6 +651,7 @@ export class PlayScene implements Scene {
   /** リスタート: チェックポイントから復活・HP全快、敵とスポーンは仕切り直し(SPEC 6.5: 復活で敵は復活) */
   private respawn(): void {
     this.fsm.reset();
+    this.hpHud.rewrite(); // HP全快: 「正」が一画ずつ書き直される(SPEC 7)
     this.player.x = this.checkpointCenterX - this.player.width / 2;
     this.player.y = groundYAt(this.stageData, this.checkpointCenterX) - this.player.height;
     this.player.vx = 0;

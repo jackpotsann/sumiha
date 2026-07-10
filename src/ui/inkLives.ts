@@ -1,13 +1,12 @@
-// 残機HUD「墨玉」(SPEC 7)。画面固定の左上に墨玉を並べ、死亡すると
-// 一滴垂れて消える。HP「正」は未実装のため位置は左上セーフエリア基準
-// (「正」実装時にその右横へ寄せる)。エフェクトは方針通りコード生成。
+// 残機HUD「墨玉」(SPEC 7)。HP「正」(hpSei.ts)の右横に墨玉を並べ、
+// 死亡すると一滴垂れて消える。エフェクトは方針通りコード生成。
 import { Container, Graphics } from 'pixi.js';
 import { COLOR_SUMI_DARK } from '../core/constants';
 import { LIVES_MAX } from '../core/lives';
 
 // 視覚定数(手触り6.1の対象外)
-const ORB_X = 34; // 1つ目の墨玉の中心X(左上セーフエリア内)
-const ORB_Y = 34;
+const ORB_X = 136; // 1つ目の墨玉の中心X(HP「正」の右横、SPEC 7)
+const ORB_Y = 48; // 「正」の中心高さに揃える
 const ORB_SPACING = 30;
 const ORB_R = 8;
 const NIJIMI_R = 12; // 墨玉のにじみ(薄い縁)
