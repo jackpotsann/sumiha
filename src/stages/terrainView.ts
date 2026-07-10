@@ -6,6 +6,8 @@ import { Assets, Container, Graphics, Sprite, Texture, TilingSprite } from 'pixi
 import { COLOR_KOHAKU, COLOR_SUMI_DARK, COLOR_WASHI, LOGICAL_HEIGHT } from '../core/constants';
 import {
   advanceLanternLight,
+  decoFlipX,
+  decoVariantIndex,
   isLanternTouched,
   lanternFlicker,
   lanternGlowScale,
@@ -17,6 +19,15 @@ import { groundYAt, type StageData } from './stageData';
 // 視覚定数(手触り6.1の対象外)
 const FLOAT_WIDTH_OVERHANG = 1.08; // 浮遊足場画像は判定より少し広く(払いのはみ出し分)
 const FLOAT_HEIGHT_RATIO = 1.7; // 画像の見た目の厚み(判定hに対する倍率)
+
+// 浮遊足場のバリエーション(D-4採用分から竹林ステージに合う4種)。配置点の位置ハッシュで
+// どれかが出る。雲(platform-cloud-*)・瓦塀(platform-wall-*)はステージ2以降でここを差し替える
+const PLATFORM_CANDIDATES: readonly string[] = [
+  'platform-bamboo-0.png',
+  'platform-rock-0.png',
+  'platform-rock-1.png',
+  'platform-rock-2.png',
+];
 const LANTERN_HEIGHT = 130; // 仮表示・画像共通の灯籠の高さ
 const LANTERN_LIGHT_Y = 77; // 根元から火袋(明かり窓)中心までの高さ
 // 灯りの放射グラデーション近似(同心円を外側から重ねる): [半径, アルファ]
@@ -80,13 +91,14 @@ export class TerrainView {
 
   private async load(): Promise<void> {
     const base = import.meta.env.BASE_URL;
-    const [ground, float, lantern, lanternLit] = await Promise.all([
+    const [ground, lantern, lanternLit, ...floatTextures] = await Promise.all([
       tryLoad(`${base}art/stage/ground-strip.png`),
-      tryLoad(`${base}art/stage/platform-float.png`),
       tryLoad(`${base}art/stage/lantern.png`),
       tryLoad(`${base}art/stage/lantern-lit.png`),
+      ...PLATFORM_CANDIDATES.map((f) => tryLoad(`${base}art/stage/${f}`)),
     ]);
     if (this.destroyed) return;
+    const floatPool = floatTextures.filter((t): t is Texture => t !== null);
 
     for (const p of this.stage.platforms) {
       if (p.kind === 'ground' && ground) {
@@ -96,16 +108,18 @@ export class TerrainView {
         tile.tileScale.set(sc, sc);
         tile.position.set(p.x, p.y);
         this.imageLayer.addChild(tile);
-      } else if (p.kind === 'floating' && float) {
-        const s = new Sprite(float);
+      } else if (p.kind === 'floating' && floatPool.length > 0) {
+        const tex = floatPool[decoVariantIndex(p.x, floatPool.length)];
+        const s = new Sprite(tex);
         s.anchor.set(0.5, 0);
         s.width = p.w * FLOAT_WIDTH_OVERHANG;
         s.height = p.h * FLOAT_HEIGHT_RATIO;
+        if (decoFlipX(p.x)) s.scale.x = -s.scale.x; // 左右反転もランダムで反復感を消す
         s.position.set(p.x + p.w / 2, p.y - 4);
         this.imageLayer.addChild(s);
       }
     }
-    this.redrawFallback(!ground, !float);
+    this.redrawFallback(!ground, floatPool.length === 0);
 
     if (lantern) {
       for (const node of this.lanterns) {

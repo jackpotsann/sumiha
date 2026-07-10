@@ -99,8 +99,22 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-1.png", 0.50, 1.00)
 [InkCut]::Process("$raw\stage-lantern-off-01.png", "$stage\lantern.png", 0.30, 0.70, 0.10, 0.90, $false)
 [InkCut]::Process("$raw\stage-lantern-lit-01.png", "$stage\lantern-lit.png", 0.30, 0.70, 0.10, 0.90, $false, $true)
-# ground-strip.png / platform-float.png は複数案(stage-ground-*/stage-platform-*)から
-# 達也さんの目視選定後にここへ追記する
+# 地面帯(D-3 根なし案を採用 2026-07-10)。横タイルなので trim=false で端の連続性を保ち、
+# 帯の範囲(草の際〜にじみの裾)だけ縦を切り出す
+[InkCut]::Process("$raw\stage-ground-01.png", "$stage\ground-strip.png", 0.0, 1.0, 0.44, 0.80, $false)
+
+# 浮遊足場(D-4 採用8種 2026-07-10)。ステージ1で使うのは bamboo/rock の4種
+# (terrainView の PLATFORM_CANDIDATES 参照。雲・瓦塀はステージ2以降用)
+# 竹の幹は上に伸びる葉の枝を切って幹上面=画像上端に揃える(乗り場と絵のずれ防止)
+[InkCut]::Process("$raw\stage-platform-bamboo-01.png", "$stage\platform-bamboo-0.png", 0.0, 1.0, 0.45, 0.78)
+[InkCut]::Process("$raw\stage-platform-rock-01.png", "$stage\platform-rock-0.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-platform-rock-02.png", "$stage\platform-rock-1.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-platform-rock-03.png", "$stage\platform-rock-2.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-platform-cloud-01.png", "$stage\platform-cloud-0.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-platform-cloud-02.png", "$stage\platform-cloud-1.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-platform-wall-02.png", "$stage\platform-wall-0.png", 0.0, 1.0)
+[InkCut]::Process("$raw\stage-platform-wall-03.png", "$stage\platform-wall-1.png", 0.0, 1.0)
+# 不採用: stage-platform-leaf-01(笹の葉)/ stage-platform-wall-01(くっきり瓦)
 
 # D-6 背景の賑やかし(中景プールに入れてランダム配置。parallaxView の DECO_CANDIDATES と対応)
 [InkCut]::Process("$raw\stage-deco-thicket-01.png", "$stage\deco-thicket-0.png", 0.0, 1.0)
