@@ -105,122 +105,57 @@ public static class InkCut {
     }
   }
 
-  // 2つのアルファ面を相対シフト(rx,ry)で重ねたときの重なり量(位置合わせの評価値)
-  static long OverlapShift(byte[] a, byte[] b, int w, int h, int rx, int ry, int step) {
-    long s = 0;
-    for (int y = 0; y < h; y += step) {
-      int by = y + ry; if (by < 0 || by >= h) continue;
-      for (int x = 0; x < w; x += step) {
-        int bx = x + rx; if (bx < 0 || bx >= w) continue;
-        s += Math.Min(a[y * w + x], b[by * w + bx]);
-      }
-    }
-    return s;
-  }
-
-  // HP「正」HUD(SPEC 7): Gemini製の書き順グリッド(1画→全画の累積をコマ割り)から
-  // 状態画像(sei-state-1..count)と、被弾演出用の差分朱色版(sei-red-0..count-1)を作る。
-  // コマごとに字の位置が数px揺れるため、隣のコマとの重なりが最大になる平行移動で
-  // 全コマを最終コマに整列してから切り出す(HP変化で字がずれず、差分のゴーストも消える)。
-  // 戻り値に整列オフセットと各差分の重心(パネル内割合)を含める。
-  // nudge = [コマ番号, dx, dy] の繰り返し。自動整列が筆形の違いに引っ張られて
-  // 残ったズレを目視・実測で微調整する(dx負=左へ動かす)
-  public static string SplitSeiStates(string src, string dstDir, int cols, int rows, int count, int shuRgb, double[] nudge = null) {
+  // HP「正」HUD(SPEC 7): 完成した「正」1枚を書き順5画+朱色版に分割する。
+  // 全状態が同一ピクセル由来になるため、被弾で画が消えても残る字は1pxも動かない
+  // (書き順グリッドの状態スワップはコマ間の筆形差でずれたため、この方式に戻した)。
+  // entries = [画番号, fx0, fx1, fy0, fy1](元画像に対する割合)。先に並んだ矩形が
+  // 画素を先取りするので、書き順の早い画を先に並べれば交差部は残る側の画に付く。
+  // 戻り値に各画の重心(窓内割合)を含める(ゲーム側の飛沫位置の実測値)。
+  public static string SplitSei(string src, string dstDir, double wx0, double wx1, double wy0, double wy1, double[] entries, int strokeCount, int shuRgb) {
     using (var bmp = new Bitmap(src)) {
-      int pw = bmp.Width / cols, ph = bmp.Height / rows;
-      var states = new byte[count + 1][]; // [0]=空(0画)
-      states[0] = new byte[pw * ph];
-      for (int i = 1; i <= count; i++) {
-        int px = ((i - 1) % cols) * pw, py = ((i - 1) / cols) * ph;
-        double paper = 0; int n = 0;
-        for (int y = py; y < py + 25; y++)
-          for (int x = px; x < px + pw; x += 8) {
-            var c = bmp.GetPixel(x, y);
-            paper += (c.R + c.G + c.B) / 3.0; n++;
-          }
-        paper = Math.Max(180, paper / n);
-        var a = new byte[pw * ph];
-        for (int y = 0; y < ph; y++)
-          for (int x = 0; x < pw; x++) {
-            var c = bmp.GetPixel(px + x, py + y);
-            double v = (1.0 - (c.R + c.G + c.B) / 3.0 / paper - 0.10) / 0.90;
-            if (v < 0) v = 0; if (v > 1) v = 1;
-            a[y * pw + x] = (byte)(v * 255);
-          }
-        states[i] = a;
-      }
-
-      // 整列: 最終コマ(全画)を基準に、i を i+1 へ合わせる相対シフトを連鎖で積む。
-      // 粗探索(±40px・4px刻み・4px間引き)→精密(±4px・1px刻み)
-      var offX = new int[count + 1]; var offY = new int[count + 1];
-      string info = "";
-      for (int i = count - 1; i >= 1; i--) {
-        int bestX = 0, bestY = 0; long best = -1;
-        for (int dy = -40; dy <= 40; dy += 4)
-          for (int dx = -40; dx <= 40; dx += 4) {
-            long s = OverlapShift(states[i], states[i + 1], pw, ph, dx, dy, 4);
-            if (s > best) { best = s; bestX = dx; bestY = dy; }
-          }
-        int cx = bestX, cy = bestY;
-        for (int dy = cy - 4; dy <= cy + 4; dy++)
-          for (int dx = cx - 4; dx <= cx + 4; dx++) {
-            long s = OverlapShift(states[i], states[i + 1], pw, ph, dx, dy, 2);
-            if (s > best) { best = s; bestX = dx; bestY = dy; }
-          }
-        // states[i]の特徴が states[i+1] では +r の位置にある → iを基準系に置くには -r 読み
-        offX[i] = offX[i + 1] + bestX; offY[i] = offY[i + 1] + bestY;
-      }
-      if (nudge != null)
-        for (int k = 0; k + 2 < nudge.Length; k += 3) {
-          int idx = (int)nudge[k];
-          // aligned(x)=src(x-off) なのでコンテンツは +off 方向へ動く。「dx正=右へ」
-          offX[idx] += (int)nudge[k + 1]; offY[idx] += (int)nudge[k + 2];
+      int x0 = (int)(bmp.Width * wx0), x1 = (int)(bmp.Width * wx1);
+      int y0 = (int)(bmp.Height * wy0), y1 = (int)(bmp.Height * wy1);
+      int w = x1 - x0, h = y1 - y0;
+      double paper = 0; int n = 0;
+      for (int y = y0; y < Math.Min(y0 + 25, y1); y++)
+        for (int x = x0; x < x1; x += 8) {
+          var c = bmp.GetPixel(x, y);
+          paper += (c.R + c.G + c.B) / 3.0; n++;
         }
-      for (int i = 1; i <= count; i++) info += " off" + i + "=(" + offX[i] + "," + offY[i] + ")";
-
-      // 整列済みアルファ(基準系): iの特徴は i+1 で +r の位置にある(=基準系での位置)。
-      // よって基準系の x にはソースの x - T を置く: aligned_i(x,y) = states[i](x - offX[i], y - offY[i])
-      var aligned = new byte[count + 1][];
-      aligned[0] = states[0];
-      for (int i = 1; i <= count; i++) {
-        var a = new byte[pw * ph];
-        for (int y = 0; y < ph; y++) {
-          int syRow = y - offY[i]; if (syRow < 0 || syRow >= ph) continue;
-          for (int x = 0; x < pw; x++) {
-            int sxCol = x - offX[i]; if (sxCol < 0 || sxCol >= pw) continue;
-            a[y * pw + x] = states[i][syRow * pw + sxCol];
-          }
-        }
-        aligned[i] = a;
-        using (var o = new Bitmap(pw, ph, PixelFormat.Format32bppArgb)) {
-          for (int y = 0; y < ph; y++)
-            for (int x = 0; x < pw; x++) {
-              byte ab = a[y * pw + x];
-              if (ab > 0) o.SetPixel(x, y, Color.FromArgb(ab, 0, 0, 0));
-            }
-          o.Save(System.IO.Path.Combine(dstDir, "sei-state-" + i + ".png"), ImageFormat.Png);
-        }
-      }
-
+      paper = Math.Max(180, paper / n);
       int rr = (shuRgb >> 16) & 255, rg = (shuRgb >> 8) & 255, rb = shuRgb & 255;
-      for (int i = 0; i < count; i++) {
-        using (var o = new Bitmap(pw, ph, PixelFormat.Format32bppArgb)) {
-          long cnt = 0, sx = 0, sy = 0;
-          for (int y = 0; y < ph; y++)
-            for (int x = 0; x < pw; x++) {
-              int d = aligned[i + 1][y * pw + x] - aligned[i][y * pw + x];
-              // 差分閾値25: 整列後に残るわずかな縁のゴーストを捨てる
-              if (d > 25) {
-                o.SetPixel(x, y, Color.FromArgb((byte)d, rr, rg, rb));
-                cnt++; sx += x; sy += y;
-              }
+      var outs = new Bitmap[strokeCount * 2];
+      for (int i = 0; i < outs.Length; i++) outs[i] = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+      var cnt = new long[strokeCount]; var sx = new long[strokeCount]; var sy = new long[strokeCount];
+      int rectCount = entries.Length / 5;
+      for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+          var c = bmp.GetPixel(x0 + x, y0 + y);
+          double a = (1.0 - (c.R + c.G + c.B) / 3.0 / paper - 0.10) / 0.90; // Processと同じノイズゲート
+          if (a <= 0) continue; if (a > 1) a = 1;
+          double fx = (double)(x0 + x) / bmp.Width, fy = (double)(y0 + y) / bmp.Height;
+          int idx = -1;
+          for (int r = 0; r < rectCount; r++) {
+            int b = r * 5;
+            if (fx >= entries[b + 1] && fx <= entries[b + 2] && fy >= entries[b + 3] && fy <= entries[b + 4]) {
+              idx = (int)entries[b]; break;
             }
-          o.Save(System.IO.Path.Combine(dstDir, "sei-red-" + i + ".png"), ImageFormat.Png);
-          info += " red" + i + ": px=" + cnt +
-            (cnt > 0 ? " c=(" + ((double)sx / cnt / pw).ToString("0.000") + "," + ((double)sy / cnt / ph).ToString("0.000") + ")" : "");
+          }
+          if (idx < 0) continue; // どの画にも属さない(紙のノイズなど)は捨てる
+          byte ab = (byte)(a * 255);
+          outs[idx].SetPixel(x, y, Color.FromArgb(ab, 0, 0, 0));
+          outs[strokeCount + idx].SetPixel(x, y, Color.FromArgb(ab, rr, rg, rb));
+          cnt[idx]++; sx[idx] += x; sy[idx] += y;
         }
+      string info = "";
+      for (int i = 0; i < strokeCount; i++) {
+        outs[i].Save(System.IO.Path.Combine(dstDir, "sei-" + i + ".png"), ImageFormat.Png);
+        outs[strokeCount + i].Save(System.IO.Path.Combine(dstDir, "sei-red-" + i + ".png"), ImageFormat.Png);
+        outs[i].Dispose(); outs[strokeCount + i].Dispose();
+        info += " s" + i + ": px=" + cnt[i] +
+          (cnt[i] > 0 ? " c=(" + ((double)sx[i] / cnt[i] / w).ToString("0.000") + "," + ((double)sy[i] / cnt[i] / h).ToString("0.000") + ")" : "");
       }
-      return "sei states x" + count + "  " + pw + "x" + ph + info;
+      return "sei strokes x" + strokeCount + "  " + w + "x" + h + info;
     }
   }
 }
@@ -288,13 +223,19 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 [InkCut]::Process("$raw\stage-cloud-sky-03.png", "$stage\cloud-sky-2.png", 0.0, 1.0)
 # stage-bg-far-02(山水の全景)は遠景差し替え候補として原本のみ保存(採否は達也さん判定)
 
-# HP「正」HUD(D-8改、SPEC 7)。書き順グリッド(3×2、1画→5画の累積。6コマ目は予備)から
-# 状態画像5枚+被弾差分の朱色版5枚を作る。単画像の5画分割(旧SplitSei)は
-# ui-sei-02-grid.png の採用に伴い置き換え(git履歴 7cd61a5 参照)
+# HP「正」HUD(D-8改、SPEC 7)。書き順グリッドの完成コマ(5コマ目=下段中央)だけを
+# 書き順5画+朱色版に分割する。矩形はコマ内の実測(書き順=優先順。⑤は下部の受け皿)。
+# 状態スワップ(コマごと表示)はコマ間の筆形差で字がずれたため廃止(git履歴 9fecafa 参照)
 $ui = Join-Path $root 'public\art\ui'
 New-Item -ItemType Directory -Force $ui | Out-Null
-# nudge: 3コマ目(2回目被弾の表示)が自動整列後も右に約20px残った(上横画の重心実測489 vs 469)
-[InkCut]::SplitSeiStates("$raw\ui-sei-02-grid.png", $ui, 3, 2, 5, 0xb0342b, [double[]]@(3, -20, 0))
+$seiRects = [double[]]@(
+  0, 0.3767, 0.6400, 0.5250, 0.6550, # ①上の横画
+  1, 0.4667, 0.5433, 0.6550, 0.8350, # ②中央の縦画
+  2, 0.5167, 0.6433, 0.6800, 0.8000, # ③中の短い横画(②との交差部は②が先取り)
+  3, 0.3767, 0.4667, 0.6900, 0.8350, # ④左の短い縦画
+  4, 0.3433, 0.6567, 0.8000, 0.9850  # ⑤下の横画(残り全部の受け皿)
+)
+[InkCut]::SplitSei("$raw\ui-sei-02-grid.png", $ui, 0.3333, 0.6667, 0.5, 1.0, $seiRects, 5, 0xb0342b)
 
 if ($StageOnly) { exit 0 }
 
