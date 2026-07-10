@@ -105,53 +105,62 @@ public static class InkCut {
     }
   }
 
-  // HP「正」HUD(SPEC 7): 完成した1枚の文字を書き順5画に分割する。
-  // entries = [画番号, fx0, fx1, fy0, fy1] の繰り返し(元画像に対する割合)。
-  // 先に並んだ矩形が画素を先取りする。画番号の小さい(先に書く)画を先に並べれば、
-  // 交差部の画素は残る側の画に付くので、後の画が消えても字が欠けない。
-  // 全画とも同じ切り出し窓(wx/wy)で出力するため、ゲーム側で重ねるだけで位置が合う。
-  // 被弾演出用に朱色版(sei-red-*.png)も同時に出力する。
-  public static string SplitSei(string src, string dstDir, double wx0, double wx1, double wy0, double wy1, double[] entries, int strokeCount, int shuRgb) {
+  // HP「正」HUD(SPEC 7): Gemini製の書き順グリッド(1画→全画の累積をコマ割り)から
+  // 状態画像(sei-state-1..count)と、被弾演出用の差分朱色版(sei-red-0..count-1)を作る。
+  // 同じ1枚から切るので筆致が揃い、差分=「その被弾で消える一画」だけが抽出される。
+  // 戻り値に各差分の重心(パネル内割合)を含める(ゲーム側の飛沫位置の実測値)。
+  public static string SplitSeiStates(string src, string dstDir, int cols, int rows, int count, int shuRgb) {
     using (var bmp = new Bitmap(src)) {
-      int x0 = (int)(bmp.Width * wx0), x1 = (int)(bmp.Width * wx1);
-      int y0 = (int)(bmp.Height * wy0), y1 = (int)(bmp.Height * wy1);
-      int w = x1 - x0, h = y1 - y0;
-      double paper = 0; int n = 0;
-      for (int y = y0; y < Math.Min(y0 + 30, y1); y++)
-        for (int x = x0; x < x1; x += 8) {
-          var c = bmp.GetPixel(x, y);
-          paper += (c.R + c.G + c.B) / 3.0; n++;
-        }
-      paper = Math.Max(180, paper / n);
-      int rr = (shuRgb >> 16) & 255, rg = (shuRgb >> 8) & 255, rb = shuRgb & 255;
-      var outs = new Bitmap[strokeCount * 2];
-      for (int i = 0; i < outs.Length; i++) outs[i] = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-      int rectCount = entries.Length / 5;
-      for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-          var c = bmp.GetPixel(x0 + x, y0 + y);
-          double lum = (c.R + c.G + c.B) / 3.0;
-          double a = (1.0 - lum / paper - 0.10) / 0.90; // Processと同じノイズゲート
-          if (a <= 0) continue; if (a > 1) a = 1;
-          double fx = (double)(x0 + x) / bmp.Width, fy = (double)(y0 + y) / bmp.Height;
-          int idx = -1;
-          for (int r = 0; r < rectCount; r++) {
-            int b = r * 5;
-            if (fx >= entries[b + 1] && fx <= entries[b + 2] && fy >= entries[b + 3] && fy <= entries[b + 4]) {
-              idx = (int)entries[b]; break;
-            }
+      int pw = bmp.Width / cols, ph = bmp.Height / rows;
+      var states = new byte[count + 1][]; // [0]=空(0画)
+      states[0] = new byte[pw * ph];
+      for (int i = 1; i <= count; i++) {
+        int px = ((i - 1) % cols) * pw, py = ((i - 1) / cols) * ph;
+        double paper = 0; int n = 0;
+        for (int y = py; y < py + 25; y++)
+          for (int x = px; x < px + pw; x += 8) {
+            var c = bmp.GetPixel(x, y);
+            paper += (c.R + c.G + c.B) / 3.0; n++;
           }
-          if (idx < 0) continue; // どの画にも属さない(紙のノイズなど)は捨てる
-          byte ab = (byte)(a * 255);
-          outs[idx].SetPixel(x, y, Color.FromArgb(ab, 0, 0, 0));
-          outs[strokeCount + idx].SetPixel(x, y, Color.FromArgb(ab, rr, rg, rb));
+        paper = Math.Max(180, paper / n);
+        var a = new byte[pw * ph];
+        for (int y = 0; y < ph; y++)
+          for (int x = 0; x < pw; x++) {
+            var c = bmp.GetPixel(px + x, py + y);
+            double v = (1.0 - (c.R + c.G + c.B) / 3.0 / paper - 0.10) / 0.90;
+            if (v < 0) v = 0; if (v > 1) v = 1;
+            a[y * pw + x] = (byte)(v * 255);
+          }
+        states[i] = a;
+        using (var o = new Bitmap(pw, ph, PixelFormat.Format32bppArgb)) {
+          for (int y = 0; y < ph; y++)
+            for (int x = 0; x < pw; x++) {
+              byte ab = a[y * pw + x];
+              if (ab > 0) o.SetPixel(x, y, Color.FromArgb(ab, 0, 0, 0));
+            }
+          o.Save(System.IO.Path.Combine(dstDir, "sei-state-" + i + ".png"), ImageFormat.Png);
         }
-      for (int i = 0; i < strokeCount; i++) {
-        outs[i].Save(System.IO.Path.Combine(dstDir, "sei-" + i + ".png"), ImageFormat.Png);
-        outs[strokeCount + i].Save(System.IO.Path.Combine(dstDir, "sei-red-" + i + ".png"), ImageFormat.Png);
-        outs[i].Dispose(); outs[strokeCount + i].Dispose();
       }
-      return "sei(+red) x" + strokeCount + "  " + w + "x" + h + "  paper=" + (int)paper;
+      int rr = (shuRgb >> 16) & 255, rg = (shuRgb >> 8) & 255, rb = shuRgb & 255;
+      string info = "";
+      for (int i = 0; i < count; i++) {
+        using (var o = new Bitmap(pw, ph, PixelFormat.Format32bppArgb)) {
+          long cnt = 0, sx = 0, sy = 0;
+          for (int y = 0; y < ph; y++)
+            for (int x = 0; x < pw; x++) {
+              int d = states[i + 1][y * pw + x] - states[i][y * pw + x];
+              // 差分閾値25: パネル間のわずかな位置ずれによるゴースト輪郭を捨てる
+              if (d > 25) {
+                o.SetPixel(x, y, Color.FromArgb((byte)d, rr, rg, rb));
+                cnt++; sx += x; sy += y;
+              }
+            }
+          o.Save(System.IO.Path.Combine(dstDir, "sei-red-" + i + ".png"), ImageFormat.Png);
+          info += " red" + i + ": px=" + cnt +
+            (cnt > 0 ? " c=(" + ((double)sx / cnt / pw).ToString("0.000") + "," + ((double)sy / cnt / ph).ToString("0.000") + ")" : "");
+        }
+      }
+      return "sei states x" + count + "  " + pw + "x" + ph + info;
     }
   }
 }
@@ -219,18 +228,12 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 [InkCut]::Process("$raw\stage-cloud-sky-03.png", "$stage\cloud-sky-2.png", 0.0, 1.0)
 # stage-bg-far-02(山水の全景)は遠景差し替え候補として原本のみ保存(採否は達也さん判定)
 
-# HP「正」HUD(D-8、SPEC 7)。1枚の完成文字を書き順5画+朱色版に分割する。
-# 矩形は ui-sei-01.png の実測(書き順=優先順。⑤は下部の受け皿として最後)
+# HP「正」HUD(D-8改、SPEC 7)。書き順グリッド(3×2、1画→5画の累積。6コマ目は予備)から
+# 状態画像5枚+被弾差分の朱色版5枚を作る。単画像の5画分割(旧SplitSei)は
+# ui-sei-02-grid.png の採用に伴い置き換え(git履歴 7cd61a5 参照)
 $ui = Join-Path $root 'public\art\ui'
 New-Item -ItemType Directory -Force $ui | Out-Null
-$seiRects = [double[]]@(
-  0, 0.30, 0.67, 0.06, 0.30,   # ①上の横画
-  1, 0.445, 0.565, 0.30, 0.73, # ②中央の縦画
-  2, 0.48, 0.70, 0.40, 0.63,   # ③中の短い横画(②との交差部は②が先取り)
-  3, 0.33, 0.445, 0.42, 0.73,  # ④左の短い縦画
-  4, 0.20, 0.78, 0.55, 0.97    # ⑤下の横画(残り全部の受け皿)
-)
-[InkCut]::SplitSei("$raw\ui-sei-01.png", $ui, 0.20, 0.78, 0.04, 0.97, $seiRects, 5, 0xb0342b)
+[InkCut]::SplitSeiStates("$raw\ui-sei-02-grid.png", $ui, 3, 2, 5, 0xb0342b)
 
 if ($StageOnly) { exit 0 }
 

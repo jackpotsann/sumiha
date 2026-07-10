@@ -349,4 +349,5 @@ D-7 空の雲(遠景・山の上の空用):
 | stage-mist-01〜06 | 霧の帯6種(D-6d改。濃いめ2+薄め4) | 2026-07-10 | assets/art/raw/stage-mist-0[1-6].png | D-6d改プロンプト | **採用**→mist-0〜5.png。遠景と中景の間の霧レイヤー(係数0.3)に等間隔配置。左右150pxを加工時にぼかし、薄い4枚はアルファ2.2倍に増幅 |
 | stage-cloud-sky-01〜03 | 空の雲3種(D-7) | 2026-07-10 | assets/art/raw/stage-cloud-sky-0[1-3].png | D-7プロンプト | **採用**→cloud-sky-0〜2.png。最奥の空レイヤー(係数0.08)に等間隔配置 |
 | stage-bg-far-02 | 山水の全景(遠景差し替え候補) | 2026-07-10 | assets/art/raw/stage-bg-far-02.png | D-6d改プロンプトから派生(Geminiが全景を生成) | **保留**。現bg-farと差し替えるかは達也さん判定待ち。原本のみ保存 |
-| ui-sei-01 | HP「正」HUD(D-8) | 2026-07-10 | assets/art/raw/ui-sei-01.png | D-8プロンプト | **採用**→public/art/ui/sei-0〜4.png+sei-red-0〜4.png(SplitSeiで書き順5画+朱色版に分割。交差部は先に書く画が画素を先取り) |
+| ui-sei-01 | HP「正」HUD(D-8) | 2026-07-10 | assets/art/raw/ui-sei-01.png | D-8プロンプト | **不採用**(原本のみ保存)。単画像の5画分割で動いたが、達也さんが書き順グリッドの生成に成功したためD-8改へ移行 |
+| ui-sei-02-grid | HP「正」HUD(D-8改、書き順グリッド3×2) | 2026-07-10 | assets/art/raw/ui-sei-02-grid.png | D-8プロンプト+「1画→5画の累積を6コマのグリッドで」(達也さん工夫) | **採用**→public/art/ui/sei-state-1〜5.png+sei-red-0〜4.png(SplitSeiStatesで状態5枚+隣接差分の朱色5枚に分割)。HPに応じた状態スワップ方式 |
