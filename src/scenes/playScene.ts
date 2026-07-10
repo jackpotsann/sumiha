@@ -29,7 +29,7 @@ import { InkSplatterView } from '../ink/inkSplatterView';
 import { InkStainLayer } from '../ink/inkStain';
 import { ParallaxView } from '../stages/parallaxView';
 import stage1Json from '../stages/stage1_bamboo.json';
-import { groundYAt, parseStage } from '../stages/stageData';
+import { advanceCheckpointX, groundYAt, parseStage } from '../stages/stageData';
 import type { StageData } from '../stages/stageData';
 import { TerrainView } from '../stages/terrainView';
 import { ChargeGauge } from '../ui/chargeGauge';
@@ -165,6 +165,7 @@ export class PlayScene implements Scene {
   private readonly splatter = new InkSplatterSystem(SPLATTER_CAPACITY, SPLATTER_SEED);
   private readonly splatterView = new InkSplatterView();
   private readonly stains: InkStainLayer;
+  private checkpointCenterX: number; // 復活地点(中心X)。触れた灯籠で更新(SPEC 6.5)
   private readonly fsm = new PlayerFsm();
   private readonly slashEffects: SlashEffect[] = [];
   private readonly enemies: Enemy[] = [];
@@ -200,6 +201,7 @@ export class PlayScene implements Scene {
     this.stageData = parseStage(stage1Json);
     this.spawnFired = this.stageData.spawns.map(() => false);
     this.player = new Player(PLAYER_START_X, groundYAt(this.stageData, PLAYER_START_X) - 80);
+    this.checkpointCenterX = PLAYER_START_X + this.player.width / 2;
     this.stains = new InkStainLayer(renderer, this.stageData.width, LOGICAL_HEIGHT);
     this.parallax = new ParallaxView(this.stageData);
     this.terrain = new TerrainView(this.stageData);
@@ -396,6 +398,13 @@ export class PlayScene implements Scene {
       }
     }
 
+    // チェックポイント: 触れた灯籠を復活地点にする(見た目の点灯はTerrainView側)
+    this.checkpointCenterX = advanceCheckpointX(
+      this.checkpointCenterX,
+      this.playerCenterX(),
+      this.stageData.props,
+    );
+
     this.updateEnemies(dt);
     if (!this.cleared) {
       this.updateCombat();
@@ -589,11 +598,11 @@ export class PlayScene implements Scene {
     ]);
   }
 
-  /** リスタート: プレイヤー初期位置・HP全快、敵とスポーンは仕切り直し(SPEC 6.5: 復活で敵は復活) */
+  /** リスタート: チェックポイントから復活・HP全快、敵とスポーンは仕切り直し(SPEC 6.5: 復活で敵は復活) */
   private respawn(): void {
     this.fsm.reset();
-    this.player.x = PLAYER_START_X;
-    this.player.y = groundYAt(this.stageData, PLAYER_START_X) - this.player.height;
+    this.player.x = this.checkpointCenterX - this.player.width / 2;
+    this.player.y = groundYAt(this.stageData, this.checkpointCenterX) - this.player.height;
     this.player.vx = 0;
     this.player.vy = 0;
     for (const [, view] of this.enemyViews) view.destroy();
@@ -695,6 +704,8 @@ export class PlayScene implements Scene {
     if (this.clearTimer <= 0) {
       this.destroyClearOverlay();
       this.cleared = false;
+      // クリア後のやり直しはステージ最初から(チェックポイントは死亡復活専用)
+      this.checkpointCenterX = PLAYER_START_X + this.player.width / 2;
       this.respawn();
     }
   }

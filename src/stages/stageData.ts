@@ -2,6 +2,7 @@
 // Pixiに依存しない。「地形=矩形リスト、敵=スポーンリスト、装飾=props、イベント=triggers」。
 // 外部データ(JSON)は信用せず、境界でフィールド名入りのエラーとして弾く。
 import type { EnemyKind } from '../entities/enemies';
+import { LANTERN_TOUCH_RANGE } from './parallax';
 
 export type PlatformKind = 'ground' | 'floating';
 
@@ -197,4 +198,21 @@ export function groundYAt(stage: StageData, x: number): number {
     if (best === null || p.y < best) best = p.y;
   }
   return best ?? stage.baseGroundY;
+}
+
+/**
+ * チェックポイント更新(SPEC 6.5)。プレイヤーが触れた灯籠のうち最も右のXを復活地点にする。
+ * 座標はどちらも「中心X」。触れていなければ現在値のまま(後戻りしない)。
+ */
+export function advanceCheckpointX(
+  currentCenterX: number,
+  playerCenterX: number,
+  props: readonly StageProp[],
+): number {
+  let best = currentCenterX;
+  for (const p of props) {
+    if (p.type !== 'lantern_checkpoint') continue;
+    if (Math.abs(playerCenterX - p.x) <= LANTERN_TOUCH_RANGE && p.x > best) best = p.x;
+  }
+  return best;
 }

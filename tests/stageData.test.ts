@@ -2,7 +2,31 @@
 // 不正なデータは黙って進めず、どのフィールドが悪いか分かるエラーで落とす。
 import { describe, expect, it } from 'vitest';
 import stage1Json from '../src/stages/stage1_bamboo.json';
-import { groundYAt, parseStage } from '../src/stages/stageData';
+import { LANTERN_TOUCH_RANGE } from '../src/stages/parallax';
+import { advanceCheckpointX, groundYAt, parseStage } from '../src/stages/stageData';
+
+describe('advanceCheckpointX(チェックポイント更新、SPEC 6.5)', () => {
+  const props = [
+    { x: 4000, type: 'lantern_checkpoint', layer: 'mid' },
+    { x: 1200, type: 'bamboo_cluster', layer: 'mid' },
+  ];
+
+  it('灯籠に触れていなければ現在値のまま', () => {
+    expect(advanceCheckpointX(260, 1000, props)).toBe(260);
+  });
+
+  it('触れ距離内に入ると灯籠のXに更新される(境界含む)', () => {
+    expect(advanceCheckpointX(260, 4000 + LANTERN_TOUCH_RANGE, props)).toBe(4000);
+  });
+
+  it('灯籠以外のプロップ(竹の株)では更新されない', () => {
+    expect(advanceCheckpointX(260, 1200, props)).toBe(260);
+  });
+
+  it('一度更新されたら左へは戻らない(スタート地点に戻っても維持)', () => {
+    expect(advanceCheckpointX(4000, 260, props)).toBe(4000);
+  });
+});
 
 /** SPEC 6.6 の形式に沿った最小の正しいステージ */
 function validRaw(): Record<string, unknown> {
