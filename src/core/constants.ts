@@ -7,3 +7,4 @@ export const COLOR_WASHI = 0xf5f0e6;
 export const COLOR_SUMI_DARK = 0x1a1a1a;
 export const COLOR_SUMI_MID = 0x4a4a48;
 export const COLOR_SHU = 0xb0342b; // 朱(現状はデバッグ表示に使用。被弾UIはPhase 2)
+export const COLOR_KOHAKU = 0xd9a441; // 琥珀(灯籠の灯り)

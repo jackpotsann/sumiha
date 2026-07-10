@@ -8,7 +8,6 @@ import { aabbOverlap } from '../core/aabb';
 import { Camera } from '../core/camera';
 import {
   COLOR_SHU,
-  COLOR_SUMI_DARK,
   COLOR_SUMI_MID,
   COLOR_WASHI,
   LOGICAL_HEIGHT,
@@ -28,9 +27,11 @@ import { buildStroke } from '../ink/brushStroke';
 import { InkSplatterSystem } from '../ink/inkSplatter';
 import { InkSplatterView } from '../ink/inkSplatterView';
 import { InkStainLayer } from '../ink/inkStain';
+import { ParallaxView } from '../stages/parallaxView';
 import stage1Json from '../stages/stage1_bamboo.json';
 import { groundYAt, parseStage } from '../stages/stageData';
 import type { StageData } from '../stages/stageData';
+import { TerrainView } from '../stages/terrainView';
 import { ChargeGauge } from '../ui/chargeGauge';
 
 const SPLATTER_CAPACITY = 2000; // SPEC 9: 同時パーティクル上限
@@ -157,6 +158,8 @@ export class PlayScene implements Scene {
   private readonly strokeLayer = new Container(); // 足場上面の筆致(かすれ率変更で作り直す)
   private readonly stageData: StageData;
   private readonly camera = new Camera();
+  private readonly parallax: ParallaxView; // 遠景・中景(カメラより遅く動く)
+  private readonly terrain: TerrainView; // 地形+灯籠の見た目(判定はstageData側)
   private readonly player: Player;
   private readonly playerSprite = new PlayerSpriteView();
   private readonly splatter = new InkSplatterSystem(SPLATTER_CAPACITY, SPLATTER_SEED);
@@ -198,6 +201,8 @@ export class PlayScene implements Scene {
     this.spawnFired = this.stageData.spawns.map(() => false);
     this.player = new Player(PLAYER_START_X, groundYAt(this.stageData, PLAYER_START_X) - 80);
     this.stains = new InkStainLayer(renderer, this.stageData.width, LOGICAL_HEIGHT);
+    this.parallax = new ParallaxView(this.stageData);
+    this.terrain = new TerrainView(this.stageData);
   }
 
   enter(): void {
@@ -206,20 +211,9 @@ export class PlayScene implements Scene {
       .rect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT)
       .stroke({ width: 2, color: COLOR_SUMI_MID, alpha: 0.15 });
 
-    // 地形(SPEC 6.6: 矩形リスト)。groundは画面下端までの濃墨帯、floatingは板状
-    const terrain = new Graphics();
-    for (const p of this.stageData.platforms) {
-      if (p.kind === 'ground') {
-        terrain
-          .rect(p.x, p.y + 6, p.w, LOGICAL_HEIGHT - p.y - 6)
-          .fill({ color: COLOR_SUMI_DARK, alpha: 0.9 });
-      } else {
-        terrain.rect(p.x, p.y + 4, p.w, p.h - 4).fill({ color: COLOR_SUMI_DARK, alpha: 0.85 });
-      }
-    }
-
+    // 地形の見た目はTerrainViewへ分離(Step D)。判定はstageData.platformsが唯一の正
     this.world.addChild(
-      terrain,
+      this.terrain.view,
       this.strokeLayer,
       this.stains.view,
       this.enemyLayer,
@@ -227,7 +221,8 @@ export class PlayScene implements Scene {
       this.splatterView.view,
       this.hitboxOverlay,
     );
-    this.container.addChild(this.world, frame, this.chargeGauge.view);
+    // パララックス背景はworldより奥(カメラより遅く動くのでworldの外に置く)
+    this.container.addChild(this.parallax.view, this.world, frame, this.chargeGauge.view);
     this.rebuildPlatformStrokes();
     this.camera.snap(this.playerCenterX(), this.fsm.facing, this.stageData.width, tuning);
     this.stage.addChild(this.container);
@@ -429,6 +424,8 @@ export class PlayScene implements Scene {
       shakeY = (Math.random() - 0.5) * 2 * k;
     }
     this.world.position.set(-this.camera.x + shakeX, shakeY);
+    this.parallax.sync(this.camera.x);
+    this.terrain.sync(this.playerCenterX()); // 灯籠の接近点灯
 
     // 描画への反映
     this.uiTime += dt;
@@ -452,6 +449,8 @@ export class PlayScene implements Scene {
     this.groundStrokes = [];
     this.destroyClearOverlay();
     this.playerSprite.destroy();
+    this.parallax.destroy();
+    this.terrain.destroy();
     this.chargeGauge.destroy();
     this.splatterView.destroy();
     this.stains.destroy();
