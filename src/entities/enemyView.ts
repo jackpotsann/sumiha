@@ -17,6 +17,14 @@ const VISUAL_HEIGHT: Record<EnemyKind, number> = { ashigaru: 95, crow: 64 };
 // 元画像の向き(-1=左向き, 1=右向き)。シートごとに揺れるため種類単位で補正
 const BASE_FACING: Record<EnemyKind, -1 | 1> = { ashigaru: -1, crow: 1 };
 
+/** 出現の立ち上がり: 少し行き過ぎてから戻る(墨だまりから「にゅっ」と生える感) */
+function easeOutBack(p: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  const q = Math.min(1, Math.max(0, p));
+  return 1 + c3 * (q - 1) ** 3 + c1 * (q - 1) ** 2;
+}
+
 const FILES = [
   'ashigaru-idle',
   'ashigaru-walk',
@@ -67,13 +75,15 @@ export class EnemyView {
 
     if (e.state === 'spawning') {
       this.drawSpawn(e.stateTime);
-      // 墨だまりから本体がせり上がる
+      // 墨だまりから本体が「にゅっ」と立ち上がる(行き過ぎて戻るイージング+細→太)
       const bodyP =
         e.stateTime < PUDDLE_END
           ? 0
           : Math.min(1, (e.stateTime - PUDDLE_END) / (SPAWN_DURATION - PUDDLE_END));
-      this.sprite.alpha = bodyP;
-      this.sprite.scale.y = s * bodyP;
+      const rise = bodyP === 0 ? 0 : easeOutBack(bodyP);
+      this.sprite.alpha = Math.min(1, bodyP * 1.6); // 姿は早めに濃くなる
+      this.sprite.scale.y = s * rise;
+      this.sprite.scale.x = e.facing * BASE_FACING[e.kind] * s * (0.75 + 0.25 * rise);
     } else if (e.state === 'active') {
       this.spawnFx.clear();
       this.sprite.alpha = 1;
@@ -108,18 +118,39 @@ export class EnemyView {
     this.view.destroy({ children: true });
   }
 
-  /** 出現: 雫が落ち→墨だまりが広がる(SPEC 5.5, 0.6s)。本体のせり上がりはsync側 */
+  /** 出現: 雫が落ち→墨だまりが弾けて広がる(SPEC 5.5, 0.6s)。本体のせり上がりはsync側 */
   private drawSpawn(t: number): void {
     const g = this.spawnFx;
     g.clear();
     if (t < DROP_END) {
       const p = t / DROP_END;
       const y = -DROP_START_HEIGHT * (1 - p * p);
+      // 雫本体+落下の尾(速度感)
       g.circle(0, y - 6, 5 + p * 2).fill({ color: COLOR_SUMI_DARK });
+      g.ellipse(0, y - 18 - p * 6, 1.6, 9 + p * 6)
+        .fill({ color: COLOR_SUMI_DARK, alpha: 0.5 * (1 - p * 0.5) });
     }
     if (t >= DROP_END * 0.9) {
       const p = Math.min(1, (t - DROP_END * 0.9) / (PUDDLE_END - DROP_END * 0.9));
-      g.ellipse(0, -2, 10 + 18 * p, 3 + 3 * p).fill({ color: COLOR_SUMI_DARK, alpha: 0.9 });
+      const spread = 1 - (1 - p) ** 3; // ease-out(勢いよく広がって止まる)
+      const bodyP =
+        t < PUDDLE_END ? 0 : Math.min(1, (t - PUDDLE_END) / (SPAWN_DURATION - PUDDLE_END));
+      const fade = 1 - bodyP * 0.5; // 本体が立ち上がるほど墨だまりは薄れる
+      // 外側のにじみ→濃い芯の順に重ねて墨らしい濃淡を出す
+      g.ellipse(0, -2, 14 + 26 * spread, 4 + 5 * spread)
+        .fill({ color: COLOR_SUMI_DARK, alpha: 0.25 * fade });
+      g.ellipse(0, -2, 10 + 18 * spread, 3 + 3 * spread)
+        .fill({ color: COLOR_SUMI_DARK, alpha: 0.9 * fade });
+      // 着弾の跳ね: 左右に小さな飛沫が弧を描いて散る
+      if (p < 0.6) {
+        const hop = p / 0.6;
+        const hy = -2 - 18 * Math.sin(hop * Math.PI);
+        g.circle(-14 - 10 * hop, hy, 2.2).fill({ color: COLOR_SUMI_DARK, alpha: 0.8 * (1 - hop) });
+        g.circle(14 + 10 * hop, hy * 0.8, 1.8).fill({
+          color: COLOR_SUMI_DARK,
+          alpha: 0.8 * (1 - hop),
+        });
+      }
     }
   }
 }

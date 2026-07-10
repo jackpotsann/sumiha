@@ -16,6 +16,9 @@ import type { StageData } from './stageData';
 
 // 視覚定数(手触り6.1の対象外)
 const FAR_HEIGHT_RATIO = 0.45; // 遠景タイルの高さ(画面比)。0.55は山が高すぎた(達也さん判定 2026-07-10)
+// 遠景タイルの上端(画面比)。山の量感が「地面=0〜画面上端=100 の60あたり」に来る位置
+// (達也さん指定 2026-07-10)。地面y≈620なので山の中心を画面y≈250に置く
+const FAR_TOP_RATIO = 0.25;
 const FAR_ALPHA = 0.9;
 const MID_ALPHA = 0.75; // 中墨(キャラより薄く、遠景より濃く)
 const MID_ROOT_SINK = 10; // 根元を地面上面より少し下げて接地感を出す
@@ -68,6 +71,7 @@ export class ParallaxView {
       const sc = height / far.height;
       this.farTile.tileScale.set(sc, sc);
       this.farTile.alpha = FAR_ALPHA;
+      this.farTile.position.y = LOGICAL_HEIGHT * FAR_TOP_RATIO;
       this.view.addChild(this.farTile);
     }
 
