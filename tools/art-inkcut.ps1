@@ -296,6 +296,9 @@ New-Item -ItemType Directory -Force $ui | Out-Null
 # nudge: 3コマ目(2回目被弾の表示)が自動整列後も右に約20px残った(上横画の重心実測489 vs 469)
 [InkCut]::SplitSeiStates("$raw\ui-sei-02-grid.png", $ui, 3, 2, 5, 0xb0342b, [double[]]@(3, -20, 0))
 
+# クリア演出の書「制圧」(D-9、2026-07-11。文言は後で差し替わる可能性あり)
+[InkCut]::Process("$raw\ui-clear-seiatsu-01.png", "$ui\clear-word.png", 0.0, 1.0)
+
 if ($StageOnly) { exit 0 }
 
 $out = Join-Path $root 'public\art\player'

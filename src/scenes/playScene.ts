@@ -8,8 +8,8 @@ import { aabbOverlap } from '../core/aabb';
 import { Camera } from '../core/camera';
 import {
   COLOR_SHU,
+  COLOR_SUMI_DARK,
   COLOR_SUMI_MID,
-  COLOR_WASHI,
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
 } from '../core/constants';
@@ -69,7 +69,13 @@ const ISSEN_TICK_INTERVAL = 0.12; // この間隔で同じ敵に再ヒットで�
 
 // ステージクリア(仮演出)。タイトル/クリア画面・落款はPhase 3(SPEC 10)
 const CLEAR_RESTART_DELAY = 3.0;
-const CLEAR_FADE_TIME = 0.5;
+// クリア演出の時間割: 一筆が書かれる→書き終わりに飛沫→書(制圧)がドンと現れる
+const CLEAR_STROKE_WRITE_SEC = 0.45;
+const CLEAR_BURST_SEC = 0.4; // 書き終わりの飛沫の寿命
+const CLEAR_WORD_DELAY = 0.55; // 書が現れ始めるまで
+const CLEAR_WORD_IN_SEC = 0.25;
+const CLEAR_WORD_WIDTH = 640; // 書の表示幅(Gemini画像 D-9)
+const CLEAR_STROKE_END = { x: 1220, y: 447 } as const; // 一筆の抜き先(飛沫の中心)
 
 interface SlashEffect {
   sprite: Sprite;
@@ -197,6 +203,9 @@ export class PlayScene implements Scene {
   private clearTimer = 0; // クリア表示→リスタートまでの残り秒数
   private clearOverlay: Container | null = null;
   private clearStroke: BrushStrokeView | null = null;
+  private clearWordTex: Texture | null = null; // クリアの書「制圧」(D-9、非同期ロード)
+  private clearWordView: Container | null = null; // 書のラッパー(スケール・アルファ演出用)
+  private clearFx: Graphics | null = null; // 一筆の書き終わりの飛沫
   private groundStrokes: BrushStrokeView[] = [];
   private groundScratchiness = -1; // スライダー変更検知用
   private wasOnGround = false;
@@ -246,6 +255,18 @@ export class PlayScene implements Scene {
     this.camera.snap(this.playerCenterX(), this.fsm.facing, this.stageData.width, tuning);
     this.stage.addChild(this.container);
     void this.loadTrailTextures();
+    void this.loadClearWord();
+  }
+
+  /** クリアの書「制圧」(D-9)。未配置ならフォント表示にフォールバック */
+  private async loadClearWord(): Promise<void> {
+    try {
+      this.clearWordTex = await Assets.load<Texture>(
+        `${import.meta.env.BASE_URL}art/ui/clear-word.png`,
+      );
+    } catch {
+      this.clearWordTex = null; // 未生成は想定内
+    }
   }
 
   /** Gemini製の斬撃軌跡テクスチャ(SPEC 5.8)。読み込み完了までは飛沫とSEのみで振れる */
@@ -710,19 +731,20 @@ export class PlayScene implements Scene {
     });
   }
 
-  /** クリア仮演出: 画面固定の大きな一筆+白抜きの文字。本演出(落款)はPhase 3 */
+  /** クリア仮演出: 一筆が勢いよく書かれ、書「制圧」がドンと現れる。本演出(落款)はPhase 3 */
   private buildClearOverlay(): void {
     const overlay = new Container();
+    // 下線の一筆(書の下をくぐる)。setProgressで左から書かれる
     const geo = buildStroke(
       [
-        { x: 60, y: 340 },
-        { x: 420, y: 328 },
-        { x: 840, y: 346 },
-        { x: 1220, y: 332 },
+        { x: 60, y: 455 },
+        { x: 420, y: 443 },
+        { x: 840, y: 461 },
+        { x: CLEAR_STROKE_END.x, y: CLEAR_STROKE_END.y },
       ],
       {
         seed: 11,
-        baseWidth: 70,
+        baseWidth: 46,
         entry: 'sharp',
         exit: 'harai',
         scratchiness: tuning.strokeScratchiness,
@@ -731,27 +753,73 @@ export class PlayScene implements Scene {
       },
     );
     this.clearStroke = new BrushStrokeView(geo);
-    const label = new Text({
-      text: '描き切った',
-      style: { fontFamily: 'serif', fontSize: 56, fill: COLOR_WASHI },
-    });
-    label.anchor.set(0.5);
-    label.position.set(LOGICAL_WIDTH / 2, 338);
-    overlay.addChild(this.clearStroke.view, label);
-    overlay.alpha = 0;
+    this.clearStroke.setProgress(0);
+
+    // 書「制圧」(D-9)。画像が未配置ならフォントで代用
+    const word = new Container();
+    word.position.set(LOGICAL_WIDTH / 2, 300);
+    if (this.clearWordTex) {
+      const s = new Sprite(this.clearWordTex);
+      s.anchor.set(0.5);
+      s.scale.set(CLEAR_WORD_WIDTH / this.clearWordTex.width);
+      word.addChild(s);
+    } else {
+      const label = new Text({
+        text: '制圧',
+        style: { fontFamily: 'serif', fontSize: 120, fill: COLOR_SUMI_DARK },
+      });
+      label.anchor.set(0.5);
+      word.addChild(label);
+    }
+    word.alpha = 0;
+    this.clearWordView = word;
+
+    this.clearFx = new Graphics();
+    overlay.addChild(this.clearStroke.view, word, this.clearFx);
     this.clearOverlay = overlay;
     this.container.addChild(overlay);
   }
 
-  /** クリア中: 表示をフェードインし、時間が来たらステージ最初からやり直す */
+  /** クリア中: 一筆→飛沫→書の登場を時間で進め、時間が来たらステージ最初からやり直す */
   private updateClear(dt: number): void {
     this.clearTimer -= dt;
-    if (this.clearOverlay) {
-      this.clearOverlay.alpha = Math.min(
-        1,
-        (CLEAR_RESTART_DELAY - this.clearTimer) / CLEAR_FADE_TIME,
-      );
+    const elapsed = CLEAR_RESTART_DELAY - this.clearTimer;
+
+    // 一筆が勢いよく書かれる(ease-out: 速く走って抜く)
+    if (this.clearStroke) {
+      const p = Math.min(1, elapsed / CLEAR_STROKE_WRITE_SEC);
+      this.clearStroke.setProgress(1 - (1 - p) ** 3);
     }
+
+    // 書き終わりの飛沫: 抜き先から扇状に散って消える(経過時間から毎フレーム描き直す)
+    if (this.clearFx) {
+      this.clearFx.clear();
+      const bt = elapsed - CLEAR_STROKE_WRITE_SEC;
+      if (bt > 0 && bt < CLEAR_BURST_SEC) {
+        const q = bt / CLEAR_BURST_SEC;
+        const spread = 1 - (1 - q) ** 2;
+        for (let i = 0; i < 7; i++) {
+          const ang = -0.95 + i * 0.27; // 払いの方向(右上)を中心にした扇
+          const d = 20 + 130 * spread;
+          this.clearFx
+            .circle(
+              CLEAR_STROKE_END.x + Math.cos(ang) * d,
+              CLEAR_STROKE_END.y + Math.sin(ang) * d * 0.7,
+              3.5 * (1 - q) + 0.8,
+            )
+            .fill({ color: COLOR_SUMI_DARK, alpha: 0.85 * (1 - q) });
+        }
+      }
+    }
+
+    // 書「制圧」: 少し大きめから締まりながらドンと現れる
+    if (this.clearWordView) {
+      const p = Math.min(1, Math.max(0, (elapsed - CLEAR_WORD_DELAY) / CLEAR_WORD_IN_SEC));
+      const e = 1 - (1 - p) ** 3;
+      this.clearWordView.alpha = e;
+      this.clearWordView.scale.set(1.12 - 0.12 * e);
+    }
+
     if (this.clearTimer <= 0) {
       this.destroyClearOverlay();
       this.cleared = false;
@@ -768,6 +836,8 @@ export class PlayScene implements Scene {
     this.container.removeChild(this.clearOverlay);
     this.clearStroke?.destroy();
     this.clearStroke = null;
+    this.clearWordView = null; // overlayの子なのでまとめて破棄される
+    this.clearFx = null;
     this.clearOverlay.destroy({ children: true });
     this.clearOverlay = null;
   }
