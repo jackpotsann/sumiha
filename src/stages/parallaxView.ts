@@ -15,7 +15,7 @@ import {
 import type { StageData } from './stageData';
 
 // 視覚定数(手触り6.1の対象外)
-const FAR_HEIGHT_RATIO = 0.55; // 遠景タイルの高さ(画面比)
+const FAR_HEIGHT_RATIO = 0.45; // 遠景タイルの高さ(画面比)。0.55は山が高すぎた(達也さん判定 2026-07-10)
 const FAR_ALPHA = 0.9;
 const MID_ALPHA = 0.75; // 中墨(キャラより薄く、遠景より濃く)
 const MID_ROOT_SINK = 10; // 根元を地面上面より少し下げて接地感を出す
@@ -26,8 +26,7 @@ const MID_ROOT_SINK = 10; // 根元を地面上面より少し下げて接地感
 const DECO_CANDIDATES: ReadonlyArray<{ file: string; heightRatio: number }> = [
   { file: 'bamboo-mid-0.png', heightRatio: 0.5 },
   { file: 'bamboo-mid-1.png', heightRatio: 0.5 },
-  { file: 'deco-thicket-0.png', heightRatio: 0.62 },
-  { file: 'deco-thicket-1.png', heightRatio: 0.62 },
+  // deco-thicket-0/1 は竹が画像上端で切れていて不格好なため除外(D-6a改で再生成待ち)
   { file: 'deco-rock-0.png', heightRatio: 0.22 },
   { file: 'deco-pagoda-0.png', heightRatio: 0.32 },
   { file: 'deco-pagoda-1.png', heightRatio: 0.38 },
