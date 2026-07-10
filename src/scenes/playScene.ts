@@ -14,6 +14,7 @@ import {
   LOGICAL_WIDTH,
 } from '../core/constants';
 import type { InputSnapshot, InputSource } from '../core/input';
+import { LIVES_MAX, loseLife, resetLives } from '../core/lives';
 import type { Scene } from '../core/scene';
 import { debugFlags, tuning } from '../core/tuning';
 import { Enemy } from '../entities/enemies';
@@ -27,12 +28,14 @@ import { buildStroke } from '../ink/brushStroke';
 import { InkSplatterSystem } from '../ink/inkSplatter';
 import { InkSplatterView } from '../ink/inkSplatterView';
 import { InkStainLayer } from '../ink/inkStain';
+import { MiswriteView } from '../ink/miswriteView';
 import { ParallaxView } from '../stages/parallaxView';
 import stage1Json from '../stages/stage1_bamboo.json';
 import { advanceCheckpointX, groundYAt, parseStage } from '../stages/stageData';
 import type { StageData } from '../stages/stageData';
 import { TerrainView } from '../stages/terrainView';
 import { ChargeGauge } from '../ui/chargeGauge';
+import { InkLivesHud } from '../ui/inkLives';
 
 const SPLATTER_CAPACITY = 2000; // SPEC 9: 同時パーティクル上限
 const SPLATTER_SEED = 0x5a17;
@@ -53,8 +56,8 @@ const CROW_TRAIL_INTERVAL = 0.12; // 飛行軌跡の飛沫間隔(SPEC 5.7)
 // 撃破時の飛沫量スケール(敵の強さに応じて派手に)。新しい敵はここに追加する
 const DEATH_SPLATTER_SCALE: Record<EnemyKind, number> = { ashigaru: 1.2, crow: 0.8 };
 
-// 死亡→自動リスタート(Phase 1簡易版)。残機制・書き損じ演出はPhase 2後続Step(SPEC 6.5)
-const RESPAWN_DELAY = 1.6; // 死亡演出を見せてから復活するまでの秒数
+// 死亡→残機消費→チェックポイント復活。残機切れは書き損じ→ステージ最初から(SPEC 6.5)
+const RESPAWN_DELAY = 1.6; // 死亡演出を見せてから復活(または書き損じ開始)までの秒数
 const PLAYER_START_X = 200;
 const DEATH_DUST_INTERVAL = 0.04; // 塵化: 体から墨の粒が剥がれる間隔(秒)
 const FALL_DEATH_MARGIN = 200; // 画面下端をこれだけ越えたら落下死(Step C汎用処理)
@@ -178,6 +181,10 @@ export class PlayScene implements Scene {
   private respawnTimer = 0; // 死亡してから復活までの残り秒数
   private dustTimer = 0; // 塵化パーティクルの放出間隔管理
   private readonly chargeGauge = new ChargeGauge();
+  private lives = LIVES_MAX; // 残機(SPEC 6.5)。純ロジックは core/lives.ts
+  private pendingMiswrite = false; // 残機切れ死亡→書き損じ演出待ち
+  private readonly livesHud = new InkLivesHud(); // 墨玉HUD(SPEC 7)
+  private readonly miswrite = new MiswriteView(); // 書き損じ演出(画面固定)
   private shakeTimer = 0; // 一閃の画面振動の残り秒数
   private issenTick = 0; // 一閃の多段ヒット刻み
   private uiTime = 0; // UIの明滅用経過秒
@@ -224,7 +231,14 @@ export class PlayScene implements Scene {
       this.hitboxOverlay,
     );
     // パララックス背景はworldより奥(カメラより遅く動くのでworldの外に置く)
-    this.container.addChild(this.parallax.view, this.world, frame, this.chargeGauge.view);
+    this.container.addChild(
+      this.parallax.view,
+      this.world,
+      frame,
+      this.chargeGauge.view,
+      this.livesHud.view,
+      this.miswrite.view, // 書き損じは最前面(UIごと墨で覆う)
+    );
     this.rebuildPlatformStrokes();
     this.camera.snap(this.playerCenterX(), this.fsm.facing, this.stageData.width, tuning);
     this.stage.addChild(this.container);
@@ -279,7 +293,7 @@ export class PlayScene implements Scene {
       });
     }
 
-    // 死亡中: 塵になって崩れながら消え、演出後に自動リスタート(残機制は後続Step)
+    // 死亡中: 塵になって崩れながら消え、演出後に復活。残機切れは書き損じ(SPEC 6.5)
     if (this.fsm.state === 'dead') {
       this.respawnTimer -= dt;
       // 塵化(SPEC 5.5「筆致がほどけて墨に還る」のプレイヤー版): 体から墨の粒が舞う
@@ -296,7 +310,22 @@ export class PlayScene implements Scene {
           spread: 2.5,
         });
       }
-      if (this.respawnTimer <= 0) this.respawn();
+      if (this.respawnTimer <= 0) {
+        if (this.pendingMiswrite) {
+          // 書き損じ: 大きな墨が画面を覆った裏でステージ最初+残機3に巻き戻す
+          if (!this.miswrite.active) {
+            this.miswrite.start(() => {
+              this.pendingMiswrite = false;
+              this.checkpointCenterX = PLAYER_START_X + this.player.width / 2;
+              this.lives = resetLives();
+              this.livesHud.set(this.lives);
+              this.respawn();
+            });
+          }
+        } else {
+          this.respawn();
+        }
+      }
     }
 
     const filtered: InputSnapshot = {
@@ -318,6 +347,7 @@ export class PlayScene implements Scene {
     if (this.fsm.state !== 'dead' && this.player.y > LOGICAL_HEIGHT + FALL_DEATH_MARGIN) {
       this.fsm.kill();
       this.respawnTimer = RESPAWN_DELAY;
+      this.consumeLife(); // 落下死も残機を消費(SPEC 6.5)
     }
 
     // 着地の瞬間: 落下の勢いに応じて足元から飛沫(SPEC 5.4)
@@ -445,6 +475,8 @@ export class PlayScene implements Scene {
     this.playerSprite.sync(dt, this.player, this.fsm);
     for (const [, view] of this.enemyViews) view.sync();
     this.splatterView.draw(this.splatter.particles);
+    this.livesHud.sync(dt); // 墨玉の雫アニメ
+    this.miswrite.update(dt); // 書き損じ演出(非再生時は何もしない)
     this.drawHitboxes();
   }
 
@@ -461,6 +493,8 @@ export class PlayScene implements Scene {
     this.parallax.destroy();
     this.terrain.destroy();
     this.chargeGauge.destroy();
+    this.livesHud.destroy();
+    this.miswrite.destroy();
     this.splatterView.destroy();
     this.stains.destroy();
     this.container.destroy({ children: true });
@@ -574,9 +608,18 @@ export class PlayScene implements Scene {
     }
   }
 
+  /** 死亡による残機消費(SPEC 6.5)。墨玉が一滴垂れ、残機切れなら書き損じ待ちにする */
+  private consumeLife(): void {
+    const result = loseLife(this.lives);
+    this.lives = result.lives;
+    this.livesHud.loseOne(this.lives);
+    this.pendingMiswrite = result.outcome === 'miswrite_restart';
+  }
+
   /** 死亡の瞬間: 筆致が崩れるイメージの大きな飛沫+足元に染み(SPEC 5.5の撃破に準ずる) */
   private onPlayerDied(): void {
     this.respawnTimer = RESPAWN_DELAY;
+    this.consumeLife();
     const cx = this.playerCenterX();
     this.splatter.emit({
       x: cx,
@@ -706,6 +749,8 @@ export class PlayScene implements Scene {
       this.cleared = false;
       // クリア後のやり直しはステージ最初から(チェックポイントは死亡復活専用)
       this.checkpointCenterX = PLAYER_START_X + this.player.width / 2;
+      this.lives = resetLives(); // ステージ開始時に残機リセット(SPEC 6.5)
+      this.livesHud.set(this.lives);
       this.respawn();
     }
   }
