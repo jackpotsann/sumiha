@@ -26,7 +26,9 @@ public static class InkCut {
   // gain: アルファ増幅(ごく薄い霧の帯が透明化で消えるのを防ぐ。1.0=そのまま)
   // fadeX/fadeY: 出力の左右/上下端をぼかす幅(px)。画像の縁で墨がスパッと切れて
   // 見えるのを防ぎ、紙に溶けるようにする(遠景の山の帯の上下・霧の帯の左右)
-  public static string Process(string src, string dst, double fx0, double fx1, double fy0 = 0, double fy1 = 1, bool trim = true, bool keepColor = false, double gain = 1.0, int fadeX = 0, int fadeY = 0) {
+  // wrapX: 横タイルのシームレス化。右端wrapX pxを左端にクロスフェードで重ね、
+  // そのぶん幅を詰める(継ぎ目の両側が元画像の隣接ピクセルになり境界が消える)
+  public static string Process(string src, string dst, double fx0, double fx1, double fy0 = 0, double fy1 = 1, bool trim = true, bool keepColor = false, double gain = 1.0, int fadeX = 0, int fadeY = 0, int wrapX = 0) {
     using (var bmp = new Bitmap(src)) {
       int x0 = (int)(bmp.Width * fx0), x1 = (int)(bmp.Width * fx1);
       int y0 = (int)(bmp.Height * fy0), y1 = (int)(bmp.Height * fy1);
@@ -73,14 +75,21 @@ public static class InkCut {
         minX = 0; minY = 0; maxX = w - 1; maxY = h - 1;
       }
       int ow = maxX - minX + 1, oh = maxY - minY + 1;
+      // シームレス化: 出力幅を wrapX ぶん詰め、先頭 wrapX px は末尾の重なりと混ぜる
+      int ow2 = (wrapX > 0 && wrapX < ow / 2) ? ow - wrapX : ow;
 
-      using (var outBmp = new Bitmap(ow, oh, PixelFormat.Format32bppArgb)) {
+      using (var outBmp = new Bitmap(ow2, oh, PixelFormat.Format32bppArgb)) {
         for (int y = 0; y < oh; y++)
-          for (int x = 0; x < ow; x++) {
-            double a = alpha[(y + minY) * w + (x + minX)] * gain;
+          for (int x = 0; x < ow2; x++) {
+            double a = alpha[(y + minY) * w + (x + minX)];
+            if (ow2 < ow && x < wrapX) {
+              double t = (double)x / wrapX;
+              a = t * a + (1 - t) * alpha[(y + minY) * w + (x + ow2 + minX)];
+            }
+            a *= gain;
             if (fadeX > 0) {
               if (x < fadeX) a *= (double)x / fadeX;
-              if (ow - 1 - x < fadeX) a *= (double)(ow - 1 - x) / fadeX;
+              if (ow2 - 1 - x < fadeX) a *= (double)(ow2 - 1 - x) / fadeX;
             }
             if (fadeY > 0) {
               if (y < fadeY) a *= (double)y / fadeY;
@@ -92,7 +101,7 @@ public static class InkCut {
           }
         outBmp.Save(dst, ImageFormat.Png);
       }
-      return System.IO.Path.GetFileName(dst) + "  " + ow + "x" + oh + "  paper=" + (int)paper;
+      return System.IO.Path.GetFileName(dst) + "  " + ow2 + "x" + oh + "  paper=" + (int)paper;
     }
   }
 }
@@ -107,7 +116,8 @@ $raw = Join-Path $root 'assets\art\raw'
 $stage = Join-Path $root 'public\art\stage'
 New-Item -ItemType Directory -Force $stage | Out-Null
 # 上下180pxをぼかして帯の縁が「スパッと切れて」見えるのを防ぐ(達也さん指摘 2026-07-10)
-[InkCut]::Process("$raw\stage-bg-far-01.png", "$stage\bg-far.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 0, 180)
+# wrapX=400: 横タイルの継ぎ目が不自然だったためシームレス化(達也さん指摘 2026-07-10)
+[InkCut]::Process("$raw\stage-bg-far-01.png", "$stage\bg-far.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 0, 180, 400)
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-0.png", 0.00, 0.50)
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-1.png", 0.50, 1.00)
 [InkCut]::Process("$raw\stage-lantern-off-01.png", "$stage\lantern.png", 0.30, 0.70, 0.10, 0.90, $false)
