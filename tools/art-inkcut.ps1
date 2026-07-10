@@ -2,6 +2,8 @@
 # 原理: 墨は黒なので「紙の明るさからの暗さ」をそのままアルファ値に変換する
 # (色=純黒、アルファ=墨の濃さ)。和紙の微細なノイズはアルファ数%に落ちて見えなくなる。
 # 使い方: pwsh tools/art-inkcut.ps1  (assets/art/raw/ → public/art/player/)
+#         pwsh tools/art-inkcut.ps1 -StageOnly  (ステージ画像だけ再処理)
+param([switch]$StageOnly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 
@@ -19,7 +21,9 @@ using System.Drawing.Imaging;
 
 public static class InkCut {
   // src の横 fx0..fx1・縦 fy0..fy1(割合)を切り出し、墨の濃さ→アルファに変換して dst へ保存する
-  public static string Process(string src, string dst, double fx0, double fx1, double fy0 = 0, double fy1 = 1) {
+  // trim=false: 切り出し窓をそのまま保つ(横タイルの端の連続性や、消灯/点灯の位置合わせ用)
+  // keepColor=true: 元の色を残す(点灯灯籠の琥珀。通常は純黒+アルファ)
+  public static string Process(string src, string dst, double fx0, double fx1, double fy0 = 0, double fy1 = 1, bool trim = true, bool keepColor = false) {
     using (var bmp = new Bitmap(src)) {
       int x0 = (int)(bmp.Width * fx0), x1 = (int)(bmp.Width * fx1);
       int y0 = (int)(bmp.Height * fy0), y1 = (int)(bmp.Height * fy1);
@@ -56,15 +60,22 @@ public static class InkCut {
       if (maxX < 0) return "EMPTY: " + dst;
 
       // 墨のある範囲+余白10pxでトリミング
-      int pad = 10;
-      minX = Math.Max(0, minX - pad); minY = Math.Max(0, minY - pad);
-      maxX = Math.Min(w - 1, maxX + pad); maxY = Math.Min(h - 1, maxY + pad);
+      if (trim) {
+        int pad = 10;
+        minX = Math.Max(0, minX - pad); minY = Math.Max(0, minY - pad);
+        maxX = Math.Min(w - 1, maxX + pad); maxY = Math.Min(h - 1, maxY + pad);
+      } else {
+        minX = 0; minY = 0; maxX = w - 1; maxY = h - 1;
+      }
       int ow = maxX - minX + 1, oh = maxY - minY + 1;
 
       using (var outBmp = new Bitmap(ow, oh, PixelFormat.Format32bppArgb)) {
         for (int y = 0; y < oh; y++)
-          for (int x = 0; x < ow; x++)
-            outBmp.SetPixel(x, y, Color.FromArgb(alpha[(y + minY) * w + (x + minX)], 0, 0, 0));
+          for (int x = 0; x < ow; x++) {
+            byte a = alpha[(y + minY) * w + (x + minX)];
+            var c = keepColor ? bmp.GetPixel(x0 + minX + x, y0 + minY + y) : Color.Black;
+            outBmp.SetPixel(x, y, Color.FromArgb(a, c.R, c.G, c.B));
+          }
         outBmp.Save(dst, ImageFormat.Png);
       }
       return System.IO.Path.GetFileName(dst) + "  " + ow + "x" + oh + "  paper=" + (int)paper;
@@ -75,6 +86,22 @@ public static class InkCut {
 Add-Type -TypeDefinition $cs -ReferencedAssemblies $refs
 
 $raw = Join-Path $root 'assets\art\raw'
+
+# ステージ背景・地形・灯籠(Phase 2 Step D、docs/art_prompts.md D-1〜D-5)
+# 横タイル(bg-far)は端の連続性を守るため trim=false。灯籠は消灯/点灯を同じ窓で
+# 切り出して位置を揃える(クロスフェード用)。点灯のみ keepColor で琥珀を残す。
+$stage = Join-Path $root 'public\art\stage'
+New-Item -ItemType Directory -Force $stage | Out-Null
+[InkCut]::Process("$raw\stage-bg-far-01.png", "$stage\bg-far.png", 0.0, 1.0, 0.0, 1.0, $false)
+[InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-0.png", 0.00, 0.50)
+[InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-1.png", 0.50, 1.00)
+[InkCut]::Process("$raw\stage-lantern-off-01.png", "$stage\lantern.png", 0.30, 0.70, 0.10, 0.90, $false)
+[InkCut]::Process("$raw\stage-lantern-lit-01.png", "$stage\lantern-lit.png", 0.30, 0.70, 0.10, 0.90, $false, $true)
+# ground-strip.png / platform-float.png は複数案(stage-ground-*/stage-platform-*)から
+# 達也さんの目視選定後にここへ追記する
+
+if ($StageOnly) { exit 0 }
+
 $out = Join-Path $root 'public\art\player'
 New-Item -ItemType Directory -Force $out | Out-Null
 

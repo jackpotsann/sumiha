@@ -198,12 +198,12 @@ D-4d 瓦付きの塀:
 
 | # | 用途 | 保存先(採用時) | 目安の切り抜き | 状態 |
 |---|---|---|---|---|
-| D-1 | 遠景パノラマ | public/art/stage/bg-far.png | 横長(上部の山霞のみ、下の余白は大きく残してよい) | 未生成 |
-| D-2 | 竹林の株×2 | public/art/stage/bamboo-mid-0.png / -1.png | 各株を透過で切り抜き | 未生成 |
-| D-3 | 地面の帯 | public/art/stage/ground-strip.png | 帯部分のみ(横1024px程度) | 未生成 |
-| D-4 | 浮遊足場(a岩棚/b雲/c笹の葉/d瓦塀から選定) | public/art/stage/platform-float.png | 採用案のみ透過切り抜き。乗る面が画像上端付近に来るように | 未生成 |
-| D-5 | 灯籠(消灯) | public/art/stage/lantern.png | 左の1基を透過切り抜き | 未生成 |
-| D-5 | 灯籠(点灯差分) | public/art/stage/lantern-lit.png | 右の1基を透過切り抜き(消灯と同サイズに揃える) | 未生成 |
+| D-1 | 遠景パノラマ | public/art/stage/bg-far.png | 横長(上部の山霞のみ、下の余白は大きく残してよい) | **配置済み**(2026-07-10) |
+| D-2 | 竹林の株×2 | public/art/stage/bamboo-mid-0.png / -1.png | 各株を透過で切り抜き | **配置済み**(2026-07-10) |
+| D-3 | 地面の帯 | public/art/stage/ground-strip.png | 帯部分のみ(横1024px程度) | 生成済み・**2案から選定待ち**(根なし/根あり) |
+| D-4 | 浮遊足場(a岩棚/b雲/c笹の葉/d瓦塀/e竹の幹から選定) | public/art/stage/platform-float.png | 採用案のみ透過切り抜き。乗る面が画像上端付近に来るように | 生成済み・**10案から選定待ち** |
+| D-5 | 灯籠(消灯) | public/art/stage/lantern.png | 左の1基を透過切り抜き | **配置済み**(2026-07-10) |
+| D-5 | 灯籠(点灯差分) | public/art/stage/lantern-lit.png | 右の1基を透過切り抜き(消灯と同サイズに揃える) | **配置済み**(2026-07-10) |
 
 > 画像が未配置でもゲームは従来の仮表示(濃墨の帯・板)で動く。配置すると次回起動から画像に切り替わる。
 
@@ -220,3 +220,8 @@ D-4d 瓦付きの塀:
 | trail-*-02 | 斬撃軌跡 第2弾(縦/円弧/横一文字) | 2026-07-09 | assets/art/raw/trail-*-02.png | 起筆・抜きの位置を明示した改良プロンプト | **採用**。第1弾とランダムプール |
 | enemy-ashigaru-01 | 墨足軽4ポーズ(立ち/歩き/振りかぶり/斬りかかり) | 2026-07-09 | assets/art/raw/enemy-ashigaru-01.png | 怪物設定プロンプト(闇落ち・白抜きの虚ろな目・墨の糸) | **採用**。raise/slashはPhase 2の攻撃AI用 |
 | enemy-crow-01 | 飛墨3ポーズ(翼上/翼下/急降下) | 2026-07-09 | assets/art/raw/enemy-crow-01.png | カラス3ポーズプロンプト(払いの翼・白抜きの目) | **採用**。羽ばたきは2コマ交互 |
+| stage-bg-far-01 | 遠景山霞パノラマ(D-1) | 2026-07-10 | assets/art/raw/stage-bg-far-01.png | D-1プロンプト | **採用**→bg-far.png。横タイル用にトリムなしで透過化 |
+| stage-bamboo-mid-01 | 竹の株×2(D-2) | 2026-07-10 | assets/art/raw/stage-bamboo-mid-01.png | D-2プロンプト(1枚に2株) | **採用**→左右分割で bamboo-mid-0/1.png |
+| stage-ground-01/02 | 地面帯2案(D-3) | 2026-07-10 | assets/art/raw/stage-ground-01.png(根なし)/ -02-roots.png(根あり) | D-3プロンプト | 選定待ち |
+| stage-platform-* | 浮遊足場10案(D-4a岩棚×3 / b雲×2 / c笹の葉 / d瓦塀×3 / e竹の幹) | 2026-07-10 | assets/art/raw/stage-platform-{rock,cloud,leaf,wall,bamboo}-*.png | D-4a〜eプロンプト | 選定待ち |
+| stage-lantern-off/lit-01 | 灯籠 消灯+点灯差分(D-5) | 2026-07-10 | assets/art/raw/stage-lantern-off-01.png / -lit-01.png | D-5プロンプト(2基並べでなく別画像2枚で生成) | **採用**→lantern.png / lantern-lit.png。同じ切り出し窓で位置合わせ、点灯はkeepColorで琥珀保持 |
