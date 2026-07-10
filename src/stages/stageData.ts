@@ -44,6 +44,36 @@ export interface StageData {
 
 const ENEMY_KINDS: readonly EnemyKind[] = ['ashigaru', 'crow'];
 
+// floating足場の到達可能性チェック。現tuning(gravity 2700 / jumpVelocity 750)の
+// ジャンプ最大高さは約98px。tuningを大きく変えたらここも見直すこと。
+const REACH_MAX_RISE_PX = 90; // 足がかり上面からこの高さまでなら飛び乗れる(98pxへの安全マージン)
+const REACH_MAX_GAP_X_PX = 200; // 足がかりとの水平ギャップの許容量
+
+/** 2つの足場のX区間の隙間(重なっていれば0) */
+function horizontalGap(a: StagePlatform, b: StagePlatform): number {
+  if (a.x + a.w < b.x) return b.x - (a.x + a.w);
+  if (b.x + b.w < a.x) return a.x - (b.x + b.w);
+  return 0;
+}
+
+/** 全floating足場に「90px以内下・水平±200px以内」の足がかりがあることを保証する */
+function validateReachability(platforms: StagePlatform[]): void {
+  platforms.forEach((p, i) => {
+    if (p.kind !== 'floating') return;
+    const hasFoothold = platforms.some((f, j) => {
+      if (j === i) return false;
+      const rise = f.y - p.y; // 足がかり上面からこの足場上面までの上昇量
+      return rise >= 0 && rise <= REACH_MAX_RISE_PX && horizontalGap(p, f) <= REACH_MAX_GAP_X_PX;
+    });
+    if (!hasFoothold) {
+      fail(
+        `stage.platforms[${i}]`,
+        `にジャンプで到達できません(下${REACH_MAX_RISE_PX}px以内・水平${REACH_MAX_GAP_X_PX}px以内に足がかりが必要)`,
+      );
+    }
+  });
+}
+
 function fail(path: string, message: string): never {
   throw new Error(`ステージデータ不正: ${path} ${message}`);
 }
@@ -144,6 +174,8 @@ export function parseStage(raw: unknown): StageData {
   const grounds = platforms.filter((p) => p.kind === 'ground');
   if (grounds.length === 0) fail('stage.platforms', 'にground足場が1つもありません');
   const widest = grounds.reduce((a, b) => (b.w > a.w ? b : a));
+
+  validateReachability(platforms);
 
   return {
     id: asNonEmptyString(r.id, 'stage.id'),

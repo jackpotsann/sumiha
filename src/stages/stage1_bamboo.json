@@ -4,10 +4,10 @@
   "width": 8000,
   "platforms": [
     { "x": 0, "y": 620, "w": 8000, "h": 100 },
-    { "x": 1500, "y": 480, "w": 300, "h": 36, "type": "floating" },
-    { "x": 3200, "y": 500, "w": 360, "h": 36, "type": "floating" },
-    { "x": 3680, "y": 400, "w": 300, "h": 36, "type": "floating" },
-    { "x": 5400, "y": 490, "w": 320, "h": 36, "type": "floating" }
+    { "x": 1500, "y": 530, "w": 300, "h": 36, "type": "floating" },
+    { "x": 3200, "y": 535, "w": 360, "h": 36, "type": "floating" },
+    { "x": 3680, "y": 455, "w": 300, "h": 36, "type": "floating" },
+    { "x": 5400, "y": 535, "w": 320, "h": 36, "type": "floating" }
   ],
   "spawns": [
     { "x": 1200, "type": "ashigaru", "count": 3 },

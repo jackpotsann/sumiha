@@ -1,6 +1,7 @@
 // ステージJSON(SPEC 6.6)のパース+バリデーション。
 // 不正なデータは黙って進めず、どのフィールドが悪いか分かるエラーで落とす。
 import { describe, expect, it } from 'vitest';
+import stage1Json from '../src/stages/stage1_bamboo.json';
 import { groundYAt, parseStage } from '../src/stages/stageData';
 
 /** SPEC 6.6 の形式に沿った最小の正しいステージ */
@@ -11,7 +12,7 @@ function validRaw(): Record<string, unknown> {
     width: 4000,
     platforms: [
       { x: 0, y: 620, w: 4000, h: 100 },
-      { x: 800, y: 480, w: 300, h: 36, type: 'floating' },
+      { x: 800, y: 530, w: 300, h: 36, type: 'floating' },
     ],
     spawns: [
       { x: 1200, type: 'ashigaru', count: 3 },
@@ -83,6 +84,69 @@ describe('parseStage(異常系: フィールド名入りのエラーで落ちる
   it('オブジェクトでない入力は弾く', () => {
     expect(() => parseStage(null)).toThrowError();
     expect(() => parseStage('stage')).toThrowError();
+  });
+});
+
+describe('parseStage(floating足場の到達可能性: ジャンプ最大高さ98pxに対しマージン90px)', () => {
+  it('地面から90px上のfloating足場はOK(境界値)', () => {
+    const raw = validRaw();
+    raw.platforms = [
+      { x: 0, y: 620, w: 4000, h: 100 },
+      { x: 800, y: 530, w: 300, h: 36, type: 'floating' }, // 620-530=90
+    ];
+    expect(() => parseStage(raw)).not.toThrow();
+  });
+
+  it('地面から91px上で足がかりのないfloating足場は弾く', () => {
+    const raw = validRaw();
+    raw.platforms = [
+      { x: 0, y: 620, w: 4000, h: 100 },
+      { x: 800, y: 529, w: 300, h: 36, type: 'floating' }, // 620-529=91
+    ];
+    expect(() => parseStage(raw)).toThrow(/platforms\[1\].*到達/);
+  });
+
+  it('飛び石(他のfloating足場が90px以内下・水平200px以内)ならOK', () => {
+    const raw = validRaw();
+    raw.platforms = [
+      { x: 0, y: 620, w: 4000, h: 100 },
+      { x: 800, y: 535, w: 300, h: 36, type: 'floating' }, // 地面から85px
+      { x: 1250, y: 455, w: 300, h: 36, type: 'floating' }, // 上の足場から80px上、水平ギャップ150px
+    ];
+    expect(() => parseStage(raw)).not.toThrow();
+  });
+
+  it('足がかりが水平200pxより遠いと弾く', () => {
+    const raw = validRaw();
+    raw.platforms = [
+      { x: 0, y: 620, w: 1000, h: 100 },
+      { x: 800, y: 535, w: 200, h: 36, type: 'floating' },
+      { x: 1300, y: 455, w: 300, h: 36, type: 'floating' }, // 手前の足場から水平ギャップ300px
+    ];
+    expect(() => parseStage(raw)).toThrow(/platforms\[2\].*到達/);
+  });
+
+  it('自分より上にある足場は足がかりにならない', () => {
+    const raw = validRaw();
+    raw.platforms = [
+      { x: 0, y: 620, w: 1000, h: 100 },
+      { x: 2000, y: 400, w: 300, h: 36, type: 'floating' }, // 地面から220px上、下に足がかりなし
+      { x: 2000, y: 300, w: 300, h: 36, type: 'floating' }, // さらに上(足がかりにしてはいけない)
+    ];
+    expect(() => parseStage(raw)).toThrow(/platforms\[1\].*到達/);
+  });
+
+  it('実データ stage1_bamboo.json は全floating足場に到達できる', () => {
+    expect(() => parseStage(stage1Json)).not.toThrow();
+  });
+
+  it('ground足場は到達チェックの対象外', () => {
+    const raw = validRaw();
+    raw.platforms = [
+      { x: 0, y: 620, w: 4000, h: 100 },
+      { x: 2000, y: 300, w: 500, h: 100 }, // 高いgroundは崖として許容
+    ];
+    expect(() => parseStage(raw)).not.toThrow();
   });
 });
 
