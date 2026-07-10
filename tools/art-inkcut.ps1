@@ -104,6 +104,56 @@ public static class InkCut {
       return System.IO.Path.GetFileName(dst) + "  " + ow2 + "x" + oh + "  paper=" + (int)paper;
     }
   }
+
+  // HP「正」HUD(SPEC 7): 完成した1枚の文字を書き順5画に分割する。
+  // entries = [画番号, fx0, fx1, fy0, fy1] の繰り返し(元画像に対する割合)。
+  // 先に並んだ矩形が画素を先取りする。画番号の小さい(先に書く)画を先に並べれば、
+  // 交差部の画素は残る側の画に付くので、後の画が消えても字が欠けない。
+  // 全画とも同じ切り出し窓(wx/wy)で出力するため、ゲーム側で重ねるだけで位置が合う。
+  // 被弾演出用に朱色版(sei-red-*.png)も同時に出力する。
+  public static string SplitSei(string src, string dstDir, double wx0, double wx1, double wy0, double wy1, double[] entries, int strokeCount, int shuRgb) {
+    using (var bmp = new Bitmap(src)) {
+      int x0 = (int)(bmp.Width * wx0), x1 = (int)(bmp.Width * wx1);
+      int y0 = (int)(bmp.Height * wy0), y1 = (int)(bmp.Height * wy1);
+      int w = x1 - x0, h = y1 - y0;
+      double paper = 0; int n = 0;
+      for (int y = y0; y < Math.Min(y0 + 30, y1); y++)
+        for (int x = x0; x < x1; x += 8) {
+          var c = bmp.GetPixel(x, y);
+          paper += (c.R + c.G + c.B) / 3.0; n++;
+        }
+      paper = Math.Max(180, paper / n);
+      int rr = (shuRgb >> 16) & 255, rg = (shuRgb >> 8) & 255, rb = shuRgb & 255;
+      var outs = new Bitmap[strokeCount * 2];
+      for (int i = 0; i < outs.Length; i++) outs[i] = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+      int rectCount = entries.Length / 5;
+      for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+          var c = bmp.GetPixel(x0 + x, y0 + y);
+          double lum = (c.R + c.G + c.B) / 3.0;
+          double a = (1.0 - lum / paper - 0.10) / 0.90; // Processと同じノイズゲート
+          if (a <= 0) continue; if (a > 1) a = 1;
+          double fx = (double)(x0 + x) / bmp.Width, fy = (double)(y0 + y) / bmp.Height;
+          int idx = -1;
+          for (int r = 0; r < rectCount; r++) {
+            int b = r * 5;
+            if (fx >= entries[b + 1] && fx <= entries[b + 2] && fy >= entries[b + 3] && fy <= entries[b + 4]) {
+              idx = (int)entries[b]; break;
+            }
+          }
+          if (idx < 0) continue; // どの画にも属さない(紙のノイズなど)は捨てる
+          byte ab = (byte)(a * 255);
+          outs[idx].SetPixel(x, y, Color.FromArgb(ab, 0, 0, 0));
+          outs[strokeCount + idx].SetPixel(x, y, Color.FromArgb(ab, rr, rg, rb));
+        }
+      for (int i = 0; i < strokeCount; i++) {
+        outs[i].Save(System.IO.Path.Combine(dstDir, "sei-" + i + ".png"), ImageFormat.Png);
+        outs[strokeCount + i].Save(System.IO.Path.Combine(dstDir, "sei-red-" + i + ".png"), ImageFormat.Png);
+        outs[i].Dispose(); outs[strokeCount + i].Dispose();
+      }
+      return "sei(+red) x" + strokeCount + "  " + w + "x" + h + "  paper=" + (int)paper;
+    }
+  }
 }
 '@
 Add-Type -TypeDefinition $cs -ReferencedAssemblies $refs
@@ -168,6 +218,19 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 [InkCut]::Process("$raw\stage-cloud-sky-02.png", "$stage\cloud-sky-1.png", 0.0, 1.0)
 [InkCut]::Process("$raw\stage-cloud-sky-03.png", "$stage\cloud-sky-2.png", 0.0, 1.0)
 # stage-bg-far-02(山水の全景)は遠景差し替え候補として原本のみ保存(採否は達也さん判定)
+
+# HP「正」HUD(D-8、SPEC 7)。1枚の完成文字を書き順5画+朱色版に分割する。
+# 矩形は ui-sei-01.png の実測(書き順=優先順。⑤は下部の受け皿として最後)
+$ui = Join-Path $root 'public\art\ui'
+New-Item -ItemType Directory -Force $ui | Out-Null
+$seiRects = [double[]]@(
+  0, 0.30, 0.67, 0.06, 0.30,   # ①上の横画
+  1, 0.445, 0.565, 0.30, 0.73, # ②中央の縦画
+  2, 0.48, 0.70, 0.40, 0.63,   # ③中の短い横画(②との交差部は②が先取り)
+  3, 0.33, 0.445, 0.42, 0.73,  # ④左の短い縦画
+  4, 0.20, 0.78, 0.55, 0.97    # ⑤下の横画(残り全部の受け皿)
+)
+[InkCut]::SplitSei("$raw\ui-sei-01.png", $ui, 0.20, 0.78, 0.04, 0.97, $seiRects, 5, 0xb0342b)
 
 if ($StageOnly) { exit 0 }
 

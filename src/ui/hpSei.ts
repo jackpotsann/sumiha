@@ -1,14 +1,16 @@
-// HP「正」HUD(SPEC 7)。左上に「正」を書き順どおり5画の筆致で描き、
-// 被弾すると最後の一画が朱く弾けて消える。復活(HP全快)時は一画ずつ
-// 書き直される。HPの値はFSM(playerFsm.hp)が唯一の正で、ここは表示のみ。
+// HP「正」HUD(SPEC 7)。左上に「正」を書き順どおり5画で描き、被弾すると
+// 最後の一画が朱く弾けて消える。復活(HP全快)時は一画ずつ書き直される。
+// 文字はGemini製の1枚(D-8)をパイプラインで5画+朱色版に分割した画像を使い、
+// 未配置の間は筆致システムの仮表示で動く。HPの値はFSM(playerFsm.hp)が唯一の正。
 // 灯籠タッチでは回復しない(SPEC 6.5を正とする。達也さん判断A 2026-07-10)。
-import { Container, Graphics } from 'pixi.js';
+import { Assets, Container, Graphics, Sprite } from 'pixi.js';
+import type { Texture } from 'pixi.js';
 import { COLOR_SHU } from '../core/constants';
 import { MAX_HP } from '../entities/playerFsm';
 import { BrushStrokeView } from '../ink/brushRender';
 import { buildStroke } from '../ink/brushStroke';
 
-// 「正」の5画(書き順)。左上セーフエリア内の約70×60pxに収める
+// 「正」の5画(書き順)。仮表示用の制御点(左上セーフエリア内の約70×60px)
 const STROKE_DEFS: ReadonlyArray<{ pts: ReadonlyArray<readonly [number, number]>; seed: number }> =
   [
     { pts: [[28, 22], [92, 22]], seed: 21 }, // ①上の横画
@@ -18,8 +20,27 @@ const STROKE_DEFS: ReadonlyArray<{ pts: ReadonlyArray<readonly [number, number]>
     { pts: [[26, 76], [94, 76]], seed: 25 }, // ⑤下の横画
   ];
 
+// 画像版(sei-*.png)の各画の占有範囲(出力キャンバスに対する割合、ピクセル実測)。
+// 書き直しアニメのマスク掃引(dir方向)と朱の飛沫の中心に使う
+const IMG_RECTS: ReadonlyArray<{
+  u0: number;
+  u1: number;
+  v0: number;
+  v1: number;
+  dir: 'h' | 'v';
+}> = [
+  { u0: 0.22, u1: 0.81, v0: 0.1, v1: 0.29, dir: 'h' },
+  { u0: 0.41, u1: 0.64, v0: 0.27, v1: 0.75, dir: 'v' },
+  { u0: 0.62, u1: 0.79, v0: 0.41, v1: 0.55, dir: 'h' },
+  { u0: 0.23, u1: 0.39, v0: 0.44, v1: 0.75, dir: 'v' },
+  { u0: 0.13, u1: 0.91, v0: 0.7, v1: 0.9, dir: 'h' },
+];
+
 // 視覚定数(手触り6.1の対象外)
-const STROKE_WIDTH = 7;
+const SEI_X = 22; // 画像版「正」の左上
+const SEI_Y = 8;
+const SEI_H = 70; // 画像版の表示高さ
+const STROKE_WIDTH = 7; // 仮表示の筆幅
 const RED_FLASH_SEC = 0.4; // 失った一画が朱く見えている時間
 const BURST_COUNT = 6; // 朱の飛沫の粒数
 const BURST_SEC = 0.45;
@@ -35,17 +56,70 @@ interface Burst {
   t: number;
 }
 
+/** 黒画の共通インターフェース(仮表示=筆致 / 本表示=分割画像) */
+interface StrokeVisual {
+  view: Container;
+  setProgress(progress: number): void;
+}
+
+/** 画像1画ぶん。書き直しはマスク矩形を書き進む方向へ掃引して表現する */
+class SpriteStroke implements StrokeVisual {
+  readonly view = new Container();
+  private readonly maskG = new Graphics();
+  private readonly rect: { x: number; y: number; w: number; h: number };
+  private lastP = -1;
+
+  constructor(
+    tex: Texture,
+    imgRect: (typeof IMG_RECTS)[number],
+    private readonly dir: 'h' | 'v',
+    scale: number,
+  ) {
+    const s = new Sprite(tex);
+    s.scale.set(scale);
+    this.rect = {
+      x: imgRect.u0 * tex.width * scale,
+      y: imgRect.v0 * tex.height * scale,
+      w: (imgRect.u1 - imgRect.u0) * tex.width * scale,
+      h: (imgRect.v1 - imgRect.v0) * tex.height * scale,
+    };
+    s.mask = this.maskG;
+    this.view.addChild(s, this.maskG);
+    this.setProgress(1);
+  }
+
+  setProgress(progress: number): void {
+    const p = Math.min(1, Math.max(0, progress));
+    if (p === this.lastP) return;
+    this.lastP = p;
+    this.maskG.clear();
+    const r = this.rect;
+    if (p <= 0) return;
+    if (this.dir === 'h') this.maskG.rect(r.x, r.y, r.w * p, r.h).fill(0xffffff);
+    else this.maskG.rect(r.x, r.y, r.w, r.h * p).fill(0xffffff);
+  }
+}
+
 export class HpSeiHud {
   readonly view = new Container();
-  private readonly black: BrushStrokeView[] = [];
-  private readonly red: BrushStrokeView[] = [];
-  private readonly centers: Array<{ x: number; y: number }> = [];
+  private black: StrokeVisual[] = [];
+  private red: Array<{ view: Container }> = [];
+  private centers: Array<{ x: number; y: number }> = [];
   private readonly burstFx = new Graphics();
   private readonly bursts: Burst[] = [];
   private readonly redTimers: number[] = new Array<number>(MAX_HP).fill(-1); // 負=非表示
   private rewriteT = -1; // 負=書き直し中でない
+  private lastHp = MAX_HP; // 画像ロード完了時に表示を引き継ぐ
+  private destroyed = false;
 
   constructor() {
+    this.buildBrushFallback();
+    this.view.addChild(this.burstFx);
+    void this.loadImages();
+  }
+
+  /** 仮表示: 筆致システムで「正」を組む(画像が読めたら差し替わる) */
+  private buildBrushFallback(): void {
     for (const def of STROKE_DEFS) {
       const geo = buildStroke(
         def.pts.map(([x, y]) => ({ x, y })),
@@ -70,11 +144,57 @@ export class HpSeiHud {
       const my = (def.pts[0][1] + def.pts[def.pts.length - 1][1]) / 2;
       this.centers.push({ x: mx, y: my });
     }
-    this.view.addChild(this.burstFx);
+  }
+
+  /** Gemini製「正」(D-8)の分割画像。読めなければ仮表示のまま動く */
+  private async loadImages(): Promise<void> {
+    const base = import.meta.env.BASE_URL;
+    const load = async (url: string): Promise<Texture | null> => {
+      try {
+        return await Assets.load<Texture>(url);
+      } catch {
+        return null; // 未生成は想定内。仮表示フォールバックへ
+      }
+    };
+    const textures = await Promise.all([
+      ...IMG_RECTS.map((_, i) => load(`${base}art/ui/sei-${i}.png`)),
+      ...IMG_RECTS.map((_, i) => load(`${base}art/ui/sei-red-${i}.png`)),
+    ]);
+    if (this.destroyed || textures.some((t) => t === null)) return;
+    const loaded = textures as Texture[];
+
+    // 仮表示を捨てて画像に差し替え、現在のHP表示を引き継ぐ
+    for (const b of this.black) b.view.destroy({ children: true });
+    for (const r of this.red) r.view.destroy({ children: true });
+    this.black = [];
+    this.red = [];
+    this.centers = [];
+    const scale = SEI_H / loaded[0].height;
+    for (let i = 0; i < MAX_HP; i++) {
+      const rect = IMG_RECTS[i];
+      const black = new SpriteStroke(loaded[i], rect, rect.dir, scale);
+      black.view.position.set(SEI_X, SEI_Y);
+      const redSprite = new Sprite(loaded[MAX_HP + i]);
+      redSprite.scale.set(scale);
+      const red = new Container();
+      red.addChild(redSprite);
+      red.position.set(SEI_X, SEI_Y);
+      red.visible = false;
+      this.black.push(black);
+      this.red.push({ view: red });
+      this.view.addChild(black.view, red);
+      this.centers.push({
+        x: SEI_X + ((rect.u0 + rect.u1) / 2) * loaded[i].width * scale,
+        y: SEI_Y + ((rect.v0 + rect.v1) / 2) * loaded[i].height * scale,
+      });
+    }
+    this.view.addChild(this.burstFx); // 飛沫は最前面に戻す
+    this.set(this.lastHp);
   }
 
   /** 即時反映(開始時・即死時用)。アニメはすべて打ち切る */
   set(hp: number): void {
+    this.lastHp = hp;
     this.rewriteT = -1;
     this.bursts.length = 0;
     this.burstFx.clear();
@@ -88,6 +208,7 @@ export class HpSeiHud {
 
   /** 被弾: 失った一画(=減少後hpの位置)が朱く弾けて消える。hpは減少後の値 */
   onDamaged(hp: number): void {
+    this.lastHp = hp;
     this.rewriteT = -1; // 書き直し中の被弾は打ち切って現状のhpを正とする
     for (let i = 0; i < MAX_HP; i++) {
       this.black[i].setProgress(1);
@@ -112,6 +233,7 @@ export class HpSeiHud {
 
   /** 復活(HP全快): 一画ずつ書き直される(SPEC 7) */
   rewrite(): void {
+    this.lastHp = MAX_HP;
     this.rewriteT = 0;
     for (const b of this.black) {
       b.view.visible = false;
@@ -166,7 +288,8 @@ export class HpSeiHud {
   }
 
   destroy(): void {
-    // BrushStrokeViewのviewはthis.viewの子なので、まとめて破棄される
+    this.destroyed = true;
+    // 各画のviewはthis.viewの子なので、まとめて破棄される
     this.view.destroy({ children: true });
   }
 }
