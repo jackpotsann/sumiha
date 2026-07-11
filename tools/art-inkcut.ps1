@@ -118,6 +118,50 @@ public static class InkCut {
     return s;
   }
 
+  // 文字を矩形の優先順で複数ストロークに分割する(ゴール「一画斬り」用、SPEC 6.5 v1.5)。
+  // entries = [画番号, fx0, fx1, fy0, fy1] の繰り返し(先に並んだ矩形が画素を先取り)。
+  // 一画斬りでは [1=最後の一画の矩形] を先に、[0=全体の受け皿] を後に並べる。
+  public static string SplitStrokes(string src, string dstDir, double[] entries, int strokeCount, string prefix) {
+    using (var bmp = new Bitmap(src)) {
+      int w = bmp.Width, h = bmp.Height;
+      double paper = 0; int n = 0;
+      for (int y = 0; y < 25; y++)
+        for (int x = 0; x < w; x += 8) {
+          var c = bmp.GetPixel(x, y);
+          paper += (c.R + c.G + c.B) / 3.0; n++;
+        }
+      paper = Math.Max(180, paper / n);
+      var outs = new Bitmap[strokeCount];
+      for (int i = 0; i < outs.Length; i++) outs[i] = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+      var cnt = new long[strokeCount];
+      int rectCount = entries.Length / 5;
+      for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+          var c = bmp.GetPixel(x, y);
+          double a = (1.0 - (c.R + c.G + c.B) / 3.0 / paper - 0.10) / 0.90;
+          if (a <= 0) continue; if (a > 1) a = 1;
+          double fx = (double)x / w, fy = (double)y / h;
+          int idx = -1;
+          for (int r = 0; r < rectCount; r++) {
+            int b = r * 5;
+            if (fx >= entries[b + 1] && fx <= entries[b + 2] && fy >= entries[b + 3] && fy <= entries[b + 4]) {
+              idx = (int)entries[b]; break;
+            }
+          }
+          if (idx < 0) continue;
+          outs[idx].SetPixel(x, y, Color.FromArgb((byte)(a * 255), 0, 0, 0));
+          cnt[idx]++;
+        }
+      string info = "";
+      for (int i = 0; i < strokeCount; i++) {
+        outs[i].Save(System.IO.Path.Combine(dstDir, prefix + i + ".png"), ImageFormat.Png);
+        outs[i].Dispose();
+        info += " s" + i + "=" + cnt[i];
+      }
+      return prefix + "*  " + w + "x" + h + info;
+    }
+  }
+
   // HP「正」HUD(SPEC 7): Gemini製の書き順グリッド(1画→全画の累積をコマ割り)から
   // 状態画像(sei-state-1..count)と、被弾演出用の差分朱色版(sei-red-0..count-1)を作る。
   // コマごとに字の位置が数px揺れるため、隣のコマとの重なりが最大になる平行移動で
@@ -301,6 +345,23 @@ New-Item -ItemType Directory -Force $ui | Out-Null
 
 # クリア演出の書「制圧」(D-9、2026-07-11。文言は後で差し替わる可能性あり)
 [InkCut]::Process("$raw\ui-clear-seiatsu-01.png", "$ui\clear-word.png", 0.0, 1.0)
+# ゴール「一画斬り」の章文字(D-17、SPEC 6.5 v1.5)。0=最後の一画以外、1=最後の一画。
+# 「最後の一画」の矩形は各画像の実測(交差部は一画側が先取り。欠けはガイドの薄墨が覆う)
+[InkCut]::SplitStrokes("$raw\ui-goal-take-01.png", $ui, [double[]]@(1, 0.555, 0.66, 0.44, 0.89, 0, 0.0, 1.0, 0.0, 1.0), 2, "goal-take-")
+[InkCut]::SplitStrokes("$raw\ui-goal-mizu-01.png", $ui, [double[]]@(1, 0.535, 0.73, 0.25, 0.82, 0, 0.0, 1.0, 0.0, 1.0), 2, "goal-mizu-")
+[InkCut]::SplitStrokes("$raw\ui-goal-shu-01.png", $ui, [double[]]@(1, 0.53, 0.65, 0.75, 0.88, 0, 0.0, 1.0, 0.0, 1.0), 2, "goal-shu-")
+
+# ステージ名の書(D-18)・エンディングの書「完」(D-19)。届いたら自動処理(未着はスキップ)
+if (Test-Path "$raw\ui-stage-name-01.png") {
+  [InkCut]::Process("$raw\ui-stage-name-01.png", "$ui\stage-name-0.png", 0.0, 1.0)
+}
+if (Test-Path "$raw\ui-stage-name-02.png") {
+  [InkCut]::Process("$raw\ui-stage-name-02.png", "$ui\stage-name-1.png", 0.0, 1.0)
+}
+if (Test-Path "$raw\ui-ending-word-01.png") {
+  [InkCut]::Process("$raw\ui-ending-word-01.png", "$ui\ending-word.png", 0.0, 1.0)
+}
+
 # タイトル題字(D-13)・落款(D-14)。生成が届いたら自動処理(未着はスキップ)。
 # 落款は keepColor で朱を残す(墨の濃さ→アルファ変換により印影らしい抜けが出る)
 if (Test-Path "$raw\ui-title-word-01.png") {

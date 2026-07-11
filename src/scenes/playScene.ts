@@ -5,6 +5,7 @@ import { Assets, Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { Renderer, Texture } from 'pixi.js';
 import { playParrySe, playSlashSe } from '../audio/slashSe';
 import { aabbOverlap } from '../core/aabb';
+import type { Rect } from '../core/aabb';
 import { Camera } from '../core/camera';
 import {
   COLOR_SHU,
@@ -205,8 +206,12 @@ export class PlayScene implements Scene {
   private hitstopTimer = 0; // ヒットストップ(SPEC 6.1)中はロジックを止める
   private respawnTimer = 0; // 死亡してから復活までの残り秒数
   private stageTime = 0; // 動く足場の位相(ヒットストップ中は進まない=世界時間)
-  private stageNameView: Text | null = null; // ステージ名表示(SPEC 6.5 v1.5)
-  private stageNameT = 0;
+  private stageNameView: Text | null = null; // ステージ名(ライフ付近に常時表示、達也さん指定)
+  private goalGuide: Sprite | null = null; // 一画斬りのガイド(最後の一画、薄墨)
+  private goalRect: Rect | null = null; // ガイドのワールド判定
+  private goalDone = false; // 一画を斬った(完成演出中)
+  private goalT = 0;
+  private goalFx: Graphics | null = null; // 完成の墨の波紋
   private paused = false; // ポーズ「休筆」(SPEC 7 v1.5)
   private pauseOverlay: Container | null = null;
   private currentPlatforms: StagePlatform[]; // 前フレームの実効足場(搬送の判定に使う)
@@ -285,15 +290,16 @@ export class PlayScene implements Scene {
     );
     this.rebuildPlatformStrokes();
     this.camera.snap(this.playerCenterX(), this.fsm.facing, this.stageData.width, tuning);
-    // ステージ名表示(SPEC 6.5 v1.5): 「其の一 竹林」がふわっと出て消える
+    // ステージ名(SPEC 6.5 v1.5): ライフ付近に小さく常時表示(達也さん指定)。
+    // Gemini書道版(D-18)が届いたらloadClearWordで画像に差し替わる
     const info = STAGE_INFO[this.stageIndex];
     const nameLabel = new Text({
       text: info ? `${info.chapter} ${info.name}` : this.stageData.name,
-      style: { fontFamily: 'serif', fontSize: 54, fill: COLOR_SUMI_DARK },
+      style: { fontFamily: 'serif', fontSize: 22, fill: COLOR_SUMI_DARK },
     });
-    nameLabel.anchor.set(0.5);
-    nameLabel.position.set(LOGICAL_WIDTH / 2, 218);
-    nameLabel.alpha = 0;
+    nameLabel.anchor.set(0, 0.5);
+    nameLabel.position.set(228, 48); // 墨玉の右どなり
+    nameLabel.alpha = 0.85;
     this.stageNameView = nameLabel;
     this.container.addChild(nameLabel);
 
@@ -344,6 +350,38 @@ export class PlayScene implements Scene {
       }),
     );
     this.clearStrokeTexs = loaded.filter((t): t is Texture => t !== null);
+
+    // ステージ名の書(D-18)。届いていればフォント表示を画像に差し替える
+    try {
+      const nameTex = await Assets.load<Texture>(`${base}art/ui/stage-name-${this.stageIndex}.png`);
+      if (this.stageNameView) {
+        const s = new Sprite(nameTex);
+        s.anchor.set(0, 0.5);
+        s.scale.set(34 / nameTex.height);
+        s.position.copyFrom(this.stageNameView.position);
+        s.alpha = 0.9;
+        this.container.addChild(s);
+        this.stageNameView.destroy();
+        this.stageNameView = null;
+      }
+    } catch {
+      // 未生成は想定内(フォント表示のまま)
+    }
+
+    // ゴール「一画斬り」の章文字(D-17)。両方読めたときだけ的を組み立てる
+    const info = STAGE_INFO[this.stageIndex];
+    if (info) {
+      const art = info.goalArt;
+      try {
+        const [goalBase, goalLast] = await Promise.all([
+          Assets.load<Texture>(`${base}art/ui/goal-${art}-0.png`),
+          Assets.load<Texture>(`${base}art/ui/goal-${art}-1.png`),
+        ]);
+        this.buildGoal(goalBase, goalLast);
+      } catch {
+        // 未生成は想定内(従来どおり通過でクリア)
+      }
+    }
   }
 
   /** Gemini製の斬撃軌跡テクスチャ(SPEC 5.8)。読み込み完了までは飛沫とSEのみで振れる */
@@ -636,14 +674,30 @@ export class PlayScene implements Scene {
       b.g.scale.set(0.6 + 0.55 * (1 - (1 - p) ** 3));
       b.g.alpha = 1 - p;
     }
-    // ステージ名表示(SPEC 6.5 v1.5): ふわっと出て、読める間だけ留まり、消える
-    if (this.stageNameView) {
-      this.stageNameT += dt;
-      const t = this.stageNameT;
-      this.stageNameView.alpha = t < 0.5 ? t / 0.5 : t < 2.0 ? 1 : Math.max(0, (2.6 - t) / 0.6);
-      if (t >= 2.6) {
-        this.stageNameView.destroy();
-        this.stageNameView = null;
+    // 一画斬り(SPEC 6.5 v1.5): ガイドは薄墨で明滅し、斬ると濃く書き上がり波紋が広がる
+    if (this.goalGuide && !this.goalDone) {
+      this.goalGuide.alpha = 0.16 + 0.08 * Math.sin(this.uiTime * 3);
+    }
+    if (this.goalDone && this.goalGuide && this.goalFx && this.goalRect && !this.cleared) {
+      this.goalT += dt;
+      this.goalGuide.alpha = Math.min(1, 0.24 + this.goalT / 0.15);
+      this.goalFx.clear();
+      const cx = this.goalRect.x + this.goalRect.w / 2;
+      const cy = this.goalRect.y + this.goalRect.h * 0.5;
+      for (const [delay, width] of [
+        [0, 3],
+        [0.15, 2],
+      ] as const) {
+        const rt = this.goalT - delay;
+        if (rt > 0 && rt < 0.8) {
+          this.goalFx
+            .circle(cx, cy, 40 + rt * 640)
+            .stroke({ color: COLOR_SUMI_DARK, width, alpha: 0.5 * (1 - rt / 0.8) });
+        }
+      }
+      if (this.goalT >= 0.95) {
+        this.goalFx.clear();
+        this.startClear();
       }
     }
     this.hpHud.sync(dt); // 「正」の朱の弾け・書き直しアニメ
@@ -923,17 +977,56 @@ export class PlayScene implements Scene {
     this.enemyLayer.addChild(view.view);
   }
 
-  /** stage_clearトリガー(SPEC 6.6)通過でクリア(仮演出→リスタート) */
+  /**
+   * クリア条件のチェック。ゴール画像(一画斬り、SPEC 6.5 v1.5)がある間は
+   * 「最後の一画を斬撃で書き上げる」ことでクリア。未配置なら従来どおり通過でクリア。
+   */
   private checkClearTrigger(): void {
     if (this.fsm.state === 'dead') return;
+    if (this.goalGuide && this.goalRect) {
+      if (this.goalDone) return; // 完成演出中(波紋の後にstartClearが呼ばれる)
+      const atk = this.fsm.attackHitbox(
+        this.player.x,
+        this.player.y,
+        this.player.width,
+        this.player.height,
+        tuning,
+      );
+      if (atk && aabbOverlap(atk, this.goalRect)) this.completeGoal();
+      return;
+    }
     const px = this.playerCenterX();
     if (!this.stageData.triggers.some((t) => t.type === 'stage_clear' && px >= t.x)) return;
+    this.startClear();
+  }
+
+  /** 一画斬りの成立: 手応え(ヒットストップ+重いSE+飛沫)→波紋→クリアへ */
+  private completeGoal(): void {
+    this.goalDone = true;
+    this.goalT = 0;
+    this.hitstopTimer = tuning.hitstopNormalMs / 1000;
+    playSlashSe(3, tuning);
+    if (this.goalRect) {
+      this.splatter.emit({
+        x: this.goalRect.x + this.goalRect.w / 2,
+        y: this.goalRect.y + this.goalRect.h * 0.5,
+        dirX: 0,
+        dirY: -0.5,
+        speed: tuning.splatterSpeed,
+        count: Math.round(tuning.splatterCount * 1.2),
+        spread: 6,
+      });
+    }
+  }
+
+  /** クリア開始(演出の起動)。一画斬り完成後、または(画像未配置時の)トリガー通過で呼ばれる */
+  private startClear(): void {
     this.cleared = true;
     this.clearTimer = CLEAR_RESTART_DELAY;
     this.buildClearOverlay();
     // 祝いの飛沫(クリアの一筆に添える)
     this.splatter.emit({
-      x: px,
+      x: this.playerCenterX(),
       y: this.player.y + 20,
       dirX: 0,
       dirY: -1,
@@ -941,6 +1034,31 @@ export class PlayScene implements Scene {
       count: Math.round(tuning.splatterCount * 1.5),
       spread: 4,
     });
+  }
+
+  /** ゴール「一画斬り」の的を組み立てる(章の文字=本体+最後の一画のガイド) */
+  private buildGoal(baseTex: Texture, lastTex: Texture): void {
+    const trigger = this.stageData.triggers.find((t) => t.type === 'stage_clear');
+    if (!trigger) return;
+    const x = trigger.x;
+    const y = groundYAt(this.stageData, x) - 40; // 地面から少し浮かせて漂わせる
+    const h = 250;
+    const sc = h / baseTex.height;
+    const base = new Sprite(baseTex);
+    base.anchor.set(0.5, 1);
+    base.scale.set(sc);
+    base.position.set(x, y);
+    base.alpha = 0.85;
+    const guide = new Sprite(lastTex);
+    guide.anchor.set(0.5, 1);
+    guide.scale.set(sc);
+    guide.position.set(x, y);
+    guide.alpha = 0.2;
+    this.goalFx = new Graphics();
+    this.world.addChild(base, guide, this.goalFx);
+    this.goalGuide = guide;
+    const w = baseTex.width * sc;
+    this.goalRect = { x: x - w / 2, y: y - h, w, h };
   }
 
   /** クリア仮演出: 一筆が勢いよく書かれ、書「制圧」がドンと現れる。本演出(落款)はPhase 3 */

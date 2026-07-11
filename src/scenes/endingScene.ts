@@ -25,6 +25,7 @@ export class EndingScene implements Scene {
   private readonly container = new Container();
   private readonly group = new Container();
   private rakkan: Container | null = null;
+  private kanFallback: Text | null = null; // 「完」の仮フォント(D-19画像が来たら差し替え)
   private prompt: Text | null = null;
   private t = 0;
   private stamped = false;
@@ -44,6 +45,7 @@ export class EndingScene implements Scene {
       style: { fontFamily: 'serif', fontSize: 190, fill: COLOR_SUMI_DARK },
     });
     kan.anchor.set(0.5);
+    this.kanFallback = kan;
     this.group.addChild(kan);
     this.container.addChild(this.group);
 
@@ -62,8 +64,22 @@ export class EndingScene implements Scene {
   }
 
   private async load(): Promise<void> {
-    const rakkan = await tryLoad(`${import.meta.env.BASE_URL}art/ui/rakkan.png`);
+    const base = import.meta.env.BASE_URL;
+    const [rakkan, word] = await Promise.all([
+      tryLoad(`${base}art/ui/rakkan.png`),
+      tryLoad(`${base}art/ui/ending-word.png`),
+    ]);
     if (this.destroyed) return;
+
+    // 「完」の書(D-19)。届いていればフォントを差し替える
+    if (word && this.kanFallback) {
+      const s = new Sprite(word);
+      s.anchor.set(0.5);
+      s.scale.set(260 / word.height);
+      this.group.addChildAt(s, 0);
+      this.kanFallback.destroy();
+      this.kanFallback = null;
+    }
     const seal = new Container();
     if (rakkan) {
       const s = new Sprite(rakkan);
