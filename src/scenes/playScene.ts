@@ -542,6 +542,10 @@ export class PlayScene implements Scene {
       const collapsed = this.crumble.update(dt, standIdx);
       for (const i of collapsed) {
         const p = this.stageData.platforms[i];
+        // この塀をホームにしている敵は拘束を解いて地面へ落とす(達也さん指定 2026-07-12)
+        for (const e of this.enemies) {
+          if (e.home && e.home.surfaceY === p.y && e.home.minX === p.x) e.home = null;
+        }
         this.splatter.emit({
           x: p.x + p.w / 2,
           y: p.y + 8,

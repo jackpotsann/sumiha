@@ -20,9 +20,11 @@ export interface StageInfo {
   /** 'bell'=鐘楼の鐘を斬るゴール(S3、SPEC 6.5 v1.5.3)。省略時は章文字の一画斬り */
   goalKind?: 'bell';
 }
+// 全ステージ鐘ゴールに統一(達也さん指定 2026-07-12「S1/S2の文字も消して鐘に」)。
+// goalArtの章文字アセットは不使用だが、演出で再利用する可能性があるため残す
 export const STAGE_INFO: readonly StageInfo[] = [
-  { chapter: '其の一', name: '竹林', kanji: '竹', goalArt: 'take' },
-  { chapter: '其の二', name: '渓谷', kanji: '水', goalArt: 'mizu' },
+  { chapter: '其の一', name: '竹林', kanji: '竹', goalArt: 'take', goalKind: 'bell' },
+  { chapter: '其の二', name: '渓谷', kanji: '水', goalArt: 'mizu', goalKind: 'bell' },
   { chapter: '其の三', name: '荒寺', kanji: '終', goalArt: 'shu', goalKind: 'bell' },
 ];
 
