@@ -1,0 +1,102 @@
+// ボス「狂筆」形態1(SPEC 6.4 / v1.5.5)の状態遷移と攻撃線のタイミング
+import { describe, expect, it } from 'vitest';
+import {
+  BOSS_ENTER_SEC,
+  BOSS_MAX_HP,
+  BOSS_REST_SEC,
+  BOSS_STUN_SEC,
+  KyohitsuBoss,
+  STROKE_ACTIVE_SEC,
+  STROKE_GUIDE_SEC,
+} from '../src/entities/boss';
+import type { BossCtx } from '../src/entities/boss';
+import { FIXED_DT } from '../src/core/game';
+
+const GROUND = 620;
+
+function ctx(over: Partial<BossCtx> = {}): BossCtx {
+  return { playerX: 400, playerY: 560, groundY: GROUND, minX: 0, maxX: 2400, ...over };
+}
+
+function advance(b: KyohitsuBoss, seconds: number, c: BossCtx = ctx()): void {
+  const steps = Math.ceil(seconds / FIXED_DT);
+  for (let i = 0; i < steps; i++) b.update(FIXED_DT, c);
+}
+
+/** hoverからwritingに入るまで進める */
+function toWriting(b: KyohitsuBoss): void {
+  for (let i = 0; i < 60 * 10 && b.phase !== 'writing'; i++) b.update(FIXED_DT, ctx());
+  expect(b.phase).toBe('writing');
+}
+
+describe('狂筆: 登場と形態', () => {
+  it('登場中は判定なし、1.2秒でhoverになる', () => {
+    const b = new KyohitsuBoss(1500, GROUND);
+    expect(b.hitbox()).toBeNull();
+    advance(b, BOSS_ENTER_SEC + FIXED_DT * 2);
+    expect(b.phase).toBe('hover');
+    expect(b.hitbox()).not.toBeNull();
+  });
+
+  it('形態はHPで3段階(24→形態1、16以下→2、8以下→3)', () => {
+    const b = new KyohitsuBoss(1500, GROUND);
+    expect(b.form).toBe(1);
+    b.hp = 16;
+    expect(b.form).toBe(2);
+    b.hp = 8;
+    expect(b.form).toBe(3);
+  });
+});
+
+describe('狂筆: 書き(ガイド→実体化)', () => {
+  it('書き終わると墨線が生まれ、ガイド中は判定がなく、0.8秒後に実体化する', () => {
+    const b = new KyohitsuBoss(1500, GROUND);
+    advance(b, BOSS_ENTER_SEC + FIXED_DT * 2);
+    toWriting(b);
+    advance(b, 0.75); // 書き動作完了→線が生まれる
+    expect(b.strokes.length).toBe(1);
+    expect(b.activeStrokes().length).toBe(0); // まだ予告(薄墨)
+    advance(b, STROKE_GUIDE_SEC);
+    expect(b.activeStrokes().length).toBe(1); // 実体化
+    advance(b, STROKE_ACTIVE_SEC + FIXED_DT * 4);
+    expect(b.strokes.length).toBe(0); // 消える
+  });
+
+  it('2回書くごとに床へ降りて休む(隙)→復帰する', () => {
+    const b = new KyohitsuBoss(1500, GROUND);
+    advance(b, BOSS_ENTER_SEC + FIXED_DT * 2);
+    toWriting(b);
+    advance(b, 0.75);
+    expect(b.phase).toBe('hover'); // 1回目はhoverへ
+    toWriting(b);
+    advance(b, 0.75);
+    expect(b.phase).toBe('rest'); // 2回目で休む
+    advance(b, BOSS_REST_SEC + FIXED_DT * 2);
+    expect(b.phase).toBe('hover');
+  });
+});
+
+describe('狂筆: 被弾・怯み・撃破', () => {
+  it('登場中は斬れない。活動後はHPが減り、0で dying→gone', () => {
+    const b = new KyohitsuBoss(1500, GROUND);
+    expect(b.applyHit(2)).toBe(false);
+    expect(b.hp).toBe(BOSS_MAX_HP);
+    advance(b, BOSS_ENTER_SEC + FIXED_DT * 2);
+    expect(b.applyHit(2)).toBe(false);
+    expect(b.hp).toBe(BOSS_MAX_HP - 2);
+    b.hp = 1;
+    expect(b.applyHit(2)).toBe(true); // 撃破
+    expect(b.phase).toBe('dying');
+    advance(b, 1.1);
+    expect(b.isGone).toBe(true);
+  });
+
+  it('パリィで怯み、2.2秒で復帰する', () => {
+    const b = new KyohitsuBoss(1500, GROUND);
+    advance(b, BOSS_ENTER_SEC + FIXED_DT * 2);
+    b.stun();
+    expect(b.phase).toBe('stunned');
+    advance(b, BOSS_STUN_SEC + FIXED_DT * 2);
+    expect(b.phase).toBe('hover');
+  });
+});

@@ -1,0 +1,9 @@
+{
+  "id": "stage4_hondo",
+  "name": "本堂",
+  "width": 2400,
+  "platforms": [{ "x": 0, "y": 620, "w": 2400, "h": 100 }],
+  "spawns": [],
+  "props": [],
+  "triggers": [{ "x": 2350, "type": "stage_clear" }]
+}

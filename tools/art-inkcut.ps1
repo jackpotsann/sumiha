@@ -290,6 +290,10 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 [InkCut]::Process("$raw\stage3-bg-far-04.png", "$stage\bg-far3-0.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 150, 180, 0)
 [InkCut]::Process("$raw\stage3-bg-far-03.png", "$stage\bg-far3-1.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 150, 180, 0)
 [InkCut]::Process("$raw\stage3-bg-far-01.png", "$stage\bg-far3-2.png", 0.04, 0.96, 0.05, 0.95, $false, $false, 1.0, 150, 180, 0)
+# 本堂の内観(D-26、S4ボス戦の遠景)。生成が届いたら自動処理(未着はスキップ)
+if (Test-Path "$raw\stage4-bg-far-01.png") {
+  [InkCut]::Process("$raw\stage4-bg-far-01.png", "$stage\bg-far4.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 0, 150, 400)
+}
 # ゴールの寺(D-21)と橋の足場(D-22)。生成が届いたら自動処理(未着はスキップ)
 if (Test-Path "$raw\stage3-goal-01.png") {
   [InkCut]::Process("$raw\stage3-goal-01.png", "$stage\goal-temple.png", 0.0, 1.0)
@@ -474,6 +478,15 @@ New-Item -ItemType Directory -Force $enemy | Out-Null
 [InkCut]::Process("$raw\enemy-oni-01.png", "$enemy\oni-walk.png",  0.28, 0.485, 0.0, 0.88)
 [InkCut]::Process("$raw\enemy-oni-01.png", "$enemy\oni-raise.png", 0.485, 0.691, 0.0, 0.88)
 [InkCut]::Process("$raw\enemy-oni-01.png", "$enemy\oni-sweep.png", 0.691, 1.00, 0.0, 0.88)
+
+# ボス狂筆4ポーズ(D-15、v1.5.5)。①構え ②振りかぶり ③書き殴り(横に広い) ④怯み。
+# 境界は目視推定(採用時に実測調整)。下端の番号は fy 0.90 で除去
+if (Test-Path "$raw\enemy-boss-01.png") {
+  [InkCut]::Process("$raw\enemy-boss-01.png", "$enemy\boss-hover.png",   0.00, 0.235, 0.0, 0.90)
+  [InkCut]::Process("$raw\enemy-boss-01.png", "$enemy\boss-windup.png",  0.235, 0.455, 0.0, 0.90)
+  [InkCut]::Process("$raw\enemy-boss-01.png", "$enemy\boss-write.png",   0.455, 0.79, 0.0, 0.90)
+  [InkCut]::Process("$raw\enemy-boss-01.png", "$enemy\boss-stagger.png", 0.79, 1.00, 0.0, 0.90)
+}
 
 # 飛沫の粒シート: 4列×3行の格子を1粒ずつ切り出す
 for ($r = 0; $r -lt 3; $r++) {

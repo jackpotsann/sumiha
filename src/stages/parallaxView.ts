@@ -71,6 +71,7 @@ const FAR_FILES: Record<string, readonly string[]> = {
   stage1_bamboo: ['bg-far.png'],
   stage2_gorge: ['bg-far2.png'],
   stage3_temple: ['bg-far3-0.png', 'bg-far3-1.png', 'bg-far3-2.png'],
+  stage4_hondo: ['bg-far4.png'], // 本堂の内観(D-26)。届くまで空
 };
 const FAR_SEQ_OVERLAP = 140; // 並べ置きの重なり幅(縁のぼかし同士を溶かす)
 

@@ -32,6 +32,8 @@ import { InkRainLayer } from '../ink/inkRain';
 import { InkSplatterView } from '../ink/inkSplatterView';
 import { InkStainLayer } from '../ink/inkStain';
 import { MiswriteView } from '../ink/miswriteView';
+import { BOSS_MAX_HP, KyohitsuBoss, STROKE_GUIDE_SEC } from '../entities/boss';
+import { BossView } from '../entities/bossView';
 import { CrumbleController } from '../stages/crumble';
 import { ParallaxView } from '../stages/parallaxView';
 import {
@@ -227,6 +229,12 @@ export class PlayScene implements Scene {
   private goalT = 0;
   private goalFx: Graphics | null = null; // 完成の墨の波紋
   private readonly crumble: CrumbleController | null; // 崩れる足場(S3)
+  // ボス「狂筆」(v1.5.5、goalKind==='boss'のステージのみ)
+  private boss: KyohitsuBoss | null = null;
+  private bossView: BossView | null = null;
+  private readonly bossStrokeG = new Graphics(); // ボスの墨線(予告+実体)
+  private readonly bossHpG = new Graphics(); // 筆形HPゲージ(HUD)
+  private bossHitSwing = -1; // 1振り1ヒットの管理(敵と同じ方式)
   // 道中の小鐘(SPEC 6.5 v1.5.3): 斬ると波紋+周囲の敵が怯む
   private bells: { x: number; y: number; rect: Rect; cooldown: number }[] = [];
   private bellFx: Graphics | null = null; // 小鐘の波紋
@@ -286,6 +294,8 @@ export class PlayScene implements Scene {
       .map((p, i) => (p.crumble ? i : -1))
       .filter((i) => i >= 0);
     this.crumble = crumbleIdx.length > 0 ? new CrumbleController(crumbleIdx) : null;
+    // ボス戦ステージ(v1.5.5)
+    if (STAGE_INFO[this.stageIndex]?.goalKind === 'boss') this.initBoss(false);
   }
 
   enter(): void {
@@ -305,6 +315,11 @@ export class PlayScene implements Scene {
       this.hitboxOverlay,
     );
     void this.buildBells();
+    if (this.boss && this.bossView) {
+      this.world.addChild(this.bossStrokeG);
+      this.enemyLayer.addChild(this.bossView.view);
+      this.container.addChild(this.bossHpG);
+    }
     // パララックス背景はworldより奥(カメラより遅く動くのでworldの外に置く)
     this.container.addChild(this.parallax.view, this.world);
     // 墨の雨は世界の手前・HUDの奥(画面全体に降らせる)
@@ -400,7 +415,7 @@ export class PlayScene implements Scene {
     const info = STAGE_INFO[this.stageIndex];
     if (info?.goalKind === 'bell') {
       this.buildBellGoal();
-    } else if (info) {
+    } else if (info && info.goalKind !== 'boss') {
       const art = info.goalArt;
       try {
         const [goalBase, goalLast] = await Promise.all([
@@ -672,6 +687,7 @@ export class PlayScene implements Scene {
     );
 
     this.updateEnemies(dt);
+    this.updateBoss(dt);
     if (!this.cleared) {
       this.updateCombat();
       // 死亡中は増援を止める(復活直後に敵が密集するのを防ぐ)
@@ -791,6 +807,7 @@ export class PlayScene implements Scene {
     this.parallax.destroy();
     this.terrain.destroy();
     this.rain?.destroy();
+    this.bossView?.destroy();
     this.chargeGauge.destroy();
     this.hpHud.destroy();
     this.livesHud.destroy();
@@ -939,6 +956,140 @@ export class PlayScene implements Scene {
     }
   }
 
+  /** ボスの生成/湧き直し(リスタート時)。attach=trueでビューをレイヤーへ載せ直す */
+  private initBoss(attach: boolean): void {
+    this.bossView?.destroy();
+    this.boss = new KyohitsuBoss(this.stageData.width * 0.7, this.stageData.baseGroundY);
+    this.bossView = new BossView(this.boss);
+    if (attach) this.enemyLayer.addChild(this.bossView.view);
+  }
+
+  /** ボス戦(v1.5.5 6a=形態1「書」): 墨線の予告→実体化、穂のパリィ、撃破でクリア */
+  private updateBoss(dt: number): void {
+    const b = this.boss;
+    if (!b || !this.bossView) return;
+    b.update(dt, {
+      playerX: this.playerCenterX(),
+      playerY: this.player.y + this.player.height / 2,
+      groundY: this.stageData.baseGroundY,
+      minX: 40,
+      maxX: this.stageData.width - 40,
+    });
+    this.bossView.sync();
+
+    // 墨線: 予告=薄墨の明滅、実体=濃墨(SPEC 6.4「書いた線が実体化して襲う」)
+    this.bossStrokeG.clear();
+    for (const s of b.strokes) {
+      if (s.t < STROKE_GUIDE_SEC) {
+        this.bossStrokeG
+          .roundRect(s.x, s.y, s.w, s.h, Math.min(s.w, s.h) / 2)
+          .fill({ color: COLOR_SUMI_DARK, alpha: 0.14 + 0.08 * Math.sin(this.uiTime * 10) });
+      } else {
+        this.bossStrokeG
+          .roundRect(s.x - 6, s.y - 4, s.w + 12, s.h + 8, Math.min(s.w, s.h) / 2)
+          .fill({ color: COLOR_SUMI_DARK, alpha: 0.92 });
+      }
+    }
+
+    // 筆形HPゲージ(HUD上部中央)。朱の刻み=形態の境界
+    this.bossHpG.clear();
+    if (b.phase !== 'gone') {
+      const bw = 420;
+      const bx = (LOGICAL_WIDTH - bw) / 2;
+      const by = 24;
+      const bh = 12;
+      this.bossHpG.roundRect(bx, by, bw, bh, 6).fill({ color: COLOR_SUMI_DARK, alpha: 0.16 });
+      const ratio = b.hp / BOSS_MAX_HP;
+      if (ratio > 0) {
+        this.bossHpG
+          .roundRect(bx, by, bw * ratio, bh, 6)
+          .fill({ color: COLOR_SUMI_DARK, alpha: 0.85 });
+        this.bossHpG
+          .moveTo(bx, by - 5)
+          .lineTo(bx - 22, by + bh / 2)
+          .lineTo(bx, by + bh + 5)
+          .fill({ color: COLOR_SUMI_DARK, alpha: 0.85 }); // 穂先
+      }
+      for (const f of [1 / 3, 2 / 3]) {
+        this.bossHpG.rect(bx + bw * f - 1, by - 2, 2, bh + 4).fill({ color: COLOR_SHU, alpha: 0.7 });
+      }
+    }
+
+    if (this.cleared) return;
+    if (b.isGone) {
+      this.startClear(); // 撃破(dying 1秒の間を置いて)→クリア演出
+      return;
+    }
+    if (this.fsm.state === 'dead') return;
+
+    // ボス→プレイヤー(墨線・穂の薙ぎ)。穂はパリィで弾ける(SPEC 6.4)
+    if (!debugFlags.invincible) {
+      const pRect = {
+        x: this.player.x,
+        y: this.player.y,
+        w: this.player.width,
+        h: this.player.height,
+      };
+      const sweep = b.sweepHitbox();
+      if (sweep && aabbOverlap(pRect, sweep) && this.fsm.isParryActive) {
+        this.fsm.parrySucceed();
+        b.stun(); // 穂が乱れて長めの怯み
+        this.hitstopTimer = tuning.hitstopParryMs / 1000;
+        this.spawnParryBurst((this.playerCenterX() + b.x) / 2, this.player.y + 30);
+        playParrySe(tuning);
+      } else {
+        const hits = [...b.activeStrokes(), ...(sweep ? [sweep] : [])];
+        for (const hbx of hits) {
+          if (!aabbOverlap(pRect, hbx)) continue;
+          const result = this.fsm.applyHit(tuning);
+          if (result !== 'ignored') {
+            this.splatter.emit({
+              x: this.playerCenterX(),
+              y: this.player.y + 30,
+              dirX: -this.fsm.facing,
+              dirY: -0.6,
+              speed: tuning.splatterSpeed * 0.7,
+              count: 8,
+              spread: 1.2,
+            });
+            this.hpHud.onDamaged(this.fsm.hp);
+            if (result === 'dead') {
+              this.onPlayerDied();
+              return;
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    // 斬撃→ボス(1振り1ヒット、敵と同じ方式)
+    const attackBox = this.fsm.attackHitbox(
+      this.player.x,
+      this.player.y,
+      this.player.width,
+      this.player.height,
+      tuning,
+    );
+    const hb = b.hitbox();
+    if (attackBox && hb && this.bossHitSwing !== this.swingId && aabbOverlap(attackBox, hb)) {
+      this.bossHitSwing = this.swingId;
+      const isIssen = this.fsm.state === 'issen';
+      const damage = this.fsm.state === 'slash3' || isIssen || this.fsm.isAirSlash ? 2 : 1;
+      const died = b.applyHit(damage);
+      this.hitstopTimer = (isIssen ? tuning.hitstopIssenMs : tuning.hitstopNormalMs) / 1000;
+      this.splatter.emit({
+        x: b.x,
+        y: b.yCenter,
+        dirX: b.x >= this.playerCenterX() ? 1 : -1,
+        dirY: -0.5,
+        speed: tuning.splatterSpeed * (died ? 1.5 : 0.9),
+        count: Math.round(tuning.splatterCount * (died ? 2.4 : 0.8)),
+        spread: died ? 6 : 1.8,
+      });
+    }
+  }
+
   /** パリィ成立: 敵怯み1.0s+ヒットストップ80ms+放射バースト+弾きSE(SPEC 5.6/6.2) */
   private onParrySuccess(e: Enemy): void {
     this.fsm.parrySucceed();
@@ -1023,6 +1174,8 @@ export class PlayScene implements Scene {
     this.enemyViews.clear();
     this.enemies.length = 0;
     this.spawnFired.fill(false);
+    // ボス戦はボスも仕切り直し(HP全快・形態1から)
+    if (this.boss) this.initBoss(true);
     this.camera.snap(this.playerCenterX(), this.fsm.facing, this.stageData.width, tuning);
   }
 
@@ -1065,6 +1218,7 @@ export class PlayScene implements Scene {
    */
   private checkClearTrigger(): void {
     if (this.fsm.state === 'dead') return;
+    if (this.boss) return; // ボス戦は撃破のみでクリア(v1.5.5)
     if (this.goalRect) {
       if (this.goalDone) return; // 完成演出中(波紋の後にstartClearが呼ばれる)
       const atk = this.fsm.attackHitbox(
