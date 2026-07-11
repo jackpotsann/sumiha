@@ -310,3 +310,23 @@ describe('parseStage(weather、SPEC 6.5)', () => {
     expect(() => parseStage(raw)).toThrow(/weather/);
   });
 });
+
+describe('parseStage(spawns.y 二重ルート、SPEC 6.6 v1.5.2)', () => {
+  it('静止floating足場の上のyはOKで、値が保持される', () => {
+    const raw = validRaw();
+    (raw.spawns as Record<string, unknown>[]).push({ x: 900, type: 'yari', y: 530 });
+    const s = parseStage(raw);
+    expect(s.spawns.at(-1)?.y).toBe(530);
+  });
+  it('足場が無い位置のyはフィールド名入りのエラーで弾く', () => {
+    const raw = validRaw();
+    (raw.spawns as Record<string, unknown>[]).push({ x: 200, type: 'yari', y: 530 });
+    expect(() => parseStage(raw)).toThrow(/spawns\[2\]\.y/);
+  });
+  it('動く足場の上のyは弾く', () => {
+    const raw = validRaw();
+    (raw.platforms as Record<string, unknown>[])[1].move = { dx: 100, dy: 0, period: 3 };
+    (raw.spawns as Record<string, unknown>[]).push({ x: 900, type: 'yari', y: 530 });
+    expect(() => parseStage(raw)).toThrow(/spawns\[2\]\.y/);
+  });
+});

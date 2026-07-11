@@ -35,6 +35,7 @@ import { MiswriteView } from '../ink/miswriteView';
 import { ParallaxView } from '../stages/parallaxView';
 import {
   advanceCheckpointX,
+  findSpawnPlatform,
   groundYAt,
   parseStage,
   platformsAt,
@@ -746,7 +747,12 @@ export class PlayScene implements Scene {
     const playerY = this.player.y + this.player.height / 2;
     for (const e of this.enemies) {
       // 接地面は敵ごとの位置で引く(SPEC 6.6: 地形は矩形リスト)
-      e.update(dt, { playerX, playerY, groundY: groundYAt(this.stageData, e.x) });
+      // ホーム足場(塀ルート)の敵は自分の足場上面を地面として動く
+      e.update(dt, {
+        playerX,
+        playerY,
+        groundY: e.home ? e.home.surfaceY : groundYAt(this.stageData, e.x),
+      });
       // 濃墨鬼: 輪郭から墨が滴り、立ち位置・歩行跡に染みが育つ(SPEC 5.7の固有演出)
       if (e.kind === 'oni' && e.state === 'active') {
         e.dripTimer -= dt;
@@ -965,19 +971,25 @@ export class PlayScene implements Scene {
       const s = this.stageData.spawns[i];
       if (Math.abs(s.x - px) > SPAWN_ACTIVATION_DIST) continue;
       this.spawnFired[i] = true;
+      // y指定=塀ルートの湧き(SPEC 6.6 v1.5.2)。ホーム足場の上に限定して並べる
+      const home =
+        s.y === undefined ? null : findSpawnPlatform(this.stageData.platforms, s.x, s.y);
       for (let k = 0; k < s.count; k++) {
-        const x = clamp(
+        let x = clamp(
           s.x + (k - (s.count - 1) / 2) * SPAWN_GROUP_SPACING,
           60,
           this.stageData.width - 60,
         );
-        this.spawnEnemy(s.type, x);
+        if (home) x = clamp(x, home.x + 30, home.x + home.w - 30);
+        this.spawnEnemy(s.type, x, home);
       }
     }
   }
 
-  private spawnEnemy(kind: EnemyKind, x: number): void {
-    const enemy = new Enemy(kind, x, groundYAt(this.stageData, x));
+  private spawnEnemy(kind: EnemyKind, x: number, home: StagePlatform | null = null): void {
+    const surfaceY = home ? home.y : groundYAt(this.stageData, x);
+    const enemy = new Enemy(kind, x, surfaceY);
+    if (home) enemy.home = { minX: home.x, maxX: home.x + home.w, surfaceY: home.y };
     const view = new EnemyView(enemy);
     this.enemies.push(enemy);
     this.enemyViews.set(enemy, view);

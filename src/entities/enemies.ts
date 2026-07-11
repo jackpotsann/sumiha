@@ -94,6 +94,9 @@ export class Enemy {
   isStepping = false;
   /** 濃墨鬼の滴り演出の間隔管理(SPEC 5.7: 常時墨が滴り跡に染みが育つ)。playSceneが使う */
   dripTimer = 0;
+  /** ホーム足場(SPEC 6.6 v1.5.2 二重ルート)。設定時はこの範囲だけを巡回し、
+   * 端で引き返す(落ちない)。groundYはplaySceneがsurfaceYを渡す */
+  home: { minX: number; maxX: number; surfaceY: number } | null = null;
 
   constructor(kind: EnemyKind, x: number, groundY: number) {
     this.kind = kind;
@@ -145,6 +148,12 @@ export class Enemy {
         break;
       case 'gone':
         break;
+    }
+    // ホーム足場の端で引き返す(達也さん指定 2026-07-12: 塀ルートの敵は落ちてこない)
+    if (this.home) {
+      const half = this.w / 2;
+      if (this.x < this.home.minX + half) this.x = this.home.minX + half;
+      else if (this.x > this.home.maxX - half) this.x = this.home.maxX - half;
     }
   }
 

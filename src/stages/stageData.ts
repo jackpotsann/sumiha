@@ -26,6 +26,9 @@ export interface StageSpawn {
   x: number;
   type: EnemyKind;
   count: number; // 省略時1。墨足軽は3体前後で群れる(SPEC 6.4)
+  /** 湧き先の足場上面Y(SPEC 6.6 v1.5.2 二重ルート)。省略時は地面。
+   * 指定時は同じ上面yを持つ静止floating足場の上に湧き、その足場の上だけを巡回する */
+  y?: number;
 }
 
 export interface StageProp {
@@ -183,7 +186,21 @@ function parseSpawn(raw: unknown, path: string): StageSpawn {
   }
   const count = r.count === undefined ? 1 : asFiniteNumber(r.count, `${path}.count`);
   if (!Number.isInteger(count) || count < 1) fail(`${path}.count`, 'は1以上の整数です');
-  return { x: asFiniteNumber(r.x, `${path}.x`), type: type as EnemyKind, count };
+  const y = r.y === undefined ? undefined : asFiniteNumber(r.y, `${path}.y`);
+  return { x: asFiniteNumber(r.x, `${path}.x`), type: type as EnemyKind, count, y };
+}
+
+/** spawn(x, y指定)が乗る静止floating足場を返す(二重ルートの塀など)。無ければnull */
+export function findSpawnPlatform(
+  platforms: readonly StagePlatform[],
+  x: number,
+  y: number,
+): StagePlatform | null {
+  return (
+    platforms.find(
+      (p) => p.kind === 'floating' && !p.move && p.y === y && x >= p.x && x <= p.x + p.w,
+    ) ?? null
+  );
 }
 
 function parseProp(raw: unknown, path: string): StageProp {
@@ -214,6 +231,15 @@ export function parseStage(raw: unknown): StageData {
   const spawns = asArray(r.spawns ?? [], 'stage.spawns').map((s, i) =>
     parseSpawn(s, `stage.spawns[${i}]`),
   );
+  // y指定のスポーンは静止floating足場(塀ルート)の上にあること(SPEC 6.6 v1.5.2)
+  spawns.forEach((s, i) => {
+    if (s.y !== undefined && !findSpawnPlatform(platforms, s.x, s.y)) {
+      fail(
+        `stage.spawns[${i}].y`,
+        `に一致する静止floating足場がありません(x=${s.x}, y=${s.y}。動く足場の上は不可)`,
+      );
+    }
+  });
   const props = asArray(r.props ?? [], 'stage.props').map((p, i) =>
     parseProp(p, `stage.props[${i}]`),
   );

@@ -522,3 +522,5 @@ S3のゴール(stage_clearトリガー位置)に据える建物。SPEC「ボス�
 | enemy-boss-01 | ボス「狂筆」4ポーズシート(D-15) | 2026-07-11 | assets/art/raw/enemy-boss-01.png | D-15プロンプト | **原本保存のみ**(①構え ②振りかぶり ③書き殴り ④怯み)。ボス実装はPhase 3のため切り出しは実装時に |
 | stage3-bg-far-01〜05 | ステージ3「荒寺」遠景5案(D-16) | 2026-07-11 | assets/art/raw/stage3-bg-far-0[1-5].png | D-16プロンプト | **-04/-03/-01の3枚を並べ置きミックス採用**→bg-far3-0/1/2.png(達也さん指摘「同じ奴が何度も来て不自然」対応。異種隣接のためfadeX=150で繋ぐ。-01は額縁の枠を4〜5%内側で切除)。-02(暗いシルエット)/-05は予備 |
 | ui-goal-shu-02-alt | 「終」の書(単体・完成形) | 2026-07-11 | assets/art/raw/ui-goal-shu-02-alt.png | D-19系(達也さん生成) | **予備**(原本のみ保存)。ゴール「一画斬り」用の終はD-17採用分(goal-shu-0/1)を継続使用。差し替える場合は一画矩形の再実測が必要 |
+| stage3-goal-01 | ゴールの寺=鐘楼(D-21) | 2026-07-12 | assets/art/raw/stage3-goal-01.png | D-21プロンプト | **採用**→goal-temple.png。stage_clearトリガー位置に自動配置(表示高さ=画面比0.52、terrainViewのGOAL_PROP_HEIGHT_RATIO) |
+| stage-platform-bridge-01〜03 | 橋の足場3案(D-22) | 2026-07-12 | assets/art/raw/stage-platform-bridge-0[1-2].png / -03-alt.png | D-22プロンプト | **-01(柱つき)/-02(霧の袂)採用**→platform-bridge-0/1.png(上35%=奥の欄干を切除して橋板上面≒判定上面)。S3の静止足場プールに追加。-03(滲み強)は予備 |

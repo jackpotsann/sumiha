@@ -243,3 +243,22 @@ describe('濃墨鬼(SPEC 6.4: 遅いが高HP、範囲薙ぎ払い)', () => {
     expect(e.attackHitbox()).toBeNull();
   });
 });
+
+describe('ホーム足場(SPEC 6.6 v1.5.2 二重ルート: 端で引き返し落ちない)', () => {
+  it('足軽はホーム範囲の右端でクランプされる', () => {
+    const e = new Enemy('ashigaru', 900, 490);
+    e.home = { minX: 800, maxX: 1000, surfaceY: 490 };
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    advance(e, 5, ctx({ playerX: 3000, playerY: 430, groundY: 490 }));
+    expect(e.x).toBeLessThanOrEqual(1000 - e.w / 2);
+    expect(e.y).toBe(490); // 足場上面に接地したまま
+  });
+
+  it('飛墨もホーム範囲の左端でクランプされる', () => {
+    const e = new Enemy('crow', 900, 490);
+    e.home = { minX: 800, maxX: 1000, surfaceY: 490 };
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    advance(e, 5, ctx({ playerX: -2000, playerY: 430, groundY: 490 }));
+    expect(e.x).toBeGreaterThanOrEqual(800 + e.w / 2);
+  });
+});

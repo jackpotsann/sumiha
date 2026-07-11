@@ -25,29 +25,36 @@ const GOAL_PROP_HEIGHT_RATIO = 0.52; // ゴールの寺(D-21)の表示高さ(画
 const GOAL_PROP_SINK = 8; // ゴールの寺の根元を地面に少し沈めて接地感を出す
 
 // 浮遊足場のバリエーション(D-4採用分)。ステージidごとに合うプールを使い、
-// 配置点の位置ハッシュでどれかが出る
-const PLATFORM_POOLS: Record<string, readonly string[]> = {
+// 配置点の位置ハッシュでどれかが出る。
+// natural=true は縦横比を保って下へ伸ばして描く(塀の胴まで見せる。乗る判定は上面のみで不変。
+// 達也さん指定 2026-07-12「瓦だけ乗る判定にして壁まで描写」)
+type PlatformSkin = { file: string; natural?: boolean };
+const PLATFORM_POOLS: Record<string, readonly PlatformSkin[]> = {
   stage1_bamboo: [
-    'platform-bamboo-0.png',
-    'platform-rock-0.png',
-    'platform-rock-1.png',
-    'platform-rock-2.png',
+    { file: 'platform-bamboo-0.png' },
+    { file: 'platform-rock-0.png' },
+    { file: 'platform-rock-1.png' },
+    { file: 'platform-rock-2.png' },
   ],
   stage2_gorge: [
-    'platform-cloud-0.png',
-    'platform-cloud-1.png',
-    'platform-wall-0.png',
-    'platform-wall-1.png',
+    { file: 'platform-cloud-0.png' },
+    { file: 'platform-cloud-1.png' },
+    { file: 'platform-wall-0.png' },
+    { file: 'platform-wall-1.png' },
   ],
-  // 荒寺(S3): 寺の塀のみ(達也さん指定 2026-07-11「あれ寺だから塀の素材」)。
-  // platform-bridge-0.png(橋、D-22)は生成が届いたらプールに自然に加わる(未配置は抜ける)
-  stage3_temple: ['platform-wall-0.png', 'platform-wall-1.png', 'platform-bridge-0.png'],
+  // 荒寺(S3): 寺の塀(胴まで描く)+橋(達也さん指定 2026-07-11「あれ寺だから塀の素材」)
+  stage3_temple: [
+    { file: 'platform-wall-0.png', natural: true },
+    { file: 'platform-wall-1.png', natural: true },
+    { file: 'platform-bridge-0.png' },
+    { file: 'platform-bridge-1.png' },
+  ],
 };
 const DEFAULT_PLATFORM_POOL = PLATFORM_POOLS.stage1_bamboo;
 // 動く足場の専用プール(達也さん指定 2026-07-11「動いている足場は雲のまま」)。
 // 登録が無いステージは通常プールを使う
-const MOVING_POOLS: Record<string, readonly string[]> = {
-  stage3_temple: ['platform-cloud-0.png', 'platform-cloud-1.png'],
+const MOVING_POOLS: Record<string, readonly PlatformSkin[]> = {
+  stage3_temple: [{ file: 'platform-cloud-0.png' }, { file: 'platform-cloud-1.png' }],
 };
 const LANTERN_HEIGHT = 130; // 仮表示・画像共通の灯籠の高さ
 const LANTERN_LIGHT_Y = 77; // 根元から火袋(明かり窓)中心までの高さ
@@ -105,15 +112,15 @@ export class TerrainView {
       tryLoad(`${base}art/stage/lantern.png`),
       tryLoad(`${base}art/stage/lantern-lit.png`),
       tryLoad(`${base}art/stage/goal-temple.png`),
-      ...[...staticFiles, ...movingFiles].map((f) => tryLoad(`${base}art/stage/${f}`)),
+      ...[...staticFiles, ...movingFiles].map((f) => tryLoad(`${base}art/stage/${f.file}`)),
     ]);
     if (this.destroyed) return;
-    const floatPool = poolTextures
-      .slice(0, staticFiles.length)
-      .filter((t): t is Texture => t !== null);
-    const movingPool = poolTextures
-      .slice(staticFiles.length)
-      .filter((t): t is Texture => t !== null);
+    const toPool = (skins: readonly PlatformSkin[], texs: (Texture | null)[]) =>
+      texs
+        .map((tex, i) => (tex ? { tex, natural: skins[i].natural === true } : null))
+        .filter((e): e is { tex: Texture; natural: boolean } => e !== null);
+    const floatPool = toPool(staticFiles, poolTextures.slice(0, staticFiles.length));
+    const movingPool = toPool(movingFiles, poolTextures.slice(staticFiles.length));
 
     // ゴールの寺(D-21)。stage_clearトリガーの位置に据える(未生成なら何も出ない)
     if (goalProp) {
@@ -140,11 +147,16 @@ export class TerrainView {
         // 動く足場は専用プール(雲)を優先(達也さん指定)。無ければ通常プール
         const pool = p.move && movingPool.length > 0 ? movingPool : floatPool;
         if (pool.length === 0) continue;
-        const tex = pool[decoVariantIndex(p.x, pool.length)];
-        const s = new Sprite(tex);
+        const entry = pool[decoVariantIndex(p.x, pool.length)];
+        const s = new Sprite(entry.tex);
         s.anchor.set(0.5, 0);
         s.width = p.w * FLOAT_WIDTH_OVERHANG;
-        s.height = p.h * FLOAT_HEIGHT_RATIO;
+        if (entry.natural) {
+          // 縦横比を保って下へ伸ばす(塀の胴まで描く。乗る判定は上面のみで不変)
+          s.scale.y = Math.abs(s.scale.x);
+        } else {
+          s.height = p.h * FLOAT_HEIGHT_RATIO;
+        }
         if (decoFlipX(p.x)) s.scale.x = -s.scale.x; // 左右反転もランダムで反復感を消す
         s.position.set(p.x + p.w / 2, p.y - 4);
         this.imageLayer.addChild(s);

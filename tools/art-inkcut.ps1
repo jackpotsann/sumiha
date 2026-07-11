@@ -295,7 +295,11 @@ if (Test-Path "$raw\stage3-goal-01.png") {
   [InkCut]::Process("$raw\stage3-goal-01.png", "$stage\goal-temple.png", 0.0, 1.0)
 }
 if (Test-Path "$raw\stage-platform-bridge-01.png") {
-  [InkCut]::Process("$raw\stage-platform-bridge-01.png", "$stage\platform-bridge-0.png", 0.0, 1.0)
+  # 上35%(奥の欄干)を切り、橋板の上面が画像上端付近=判定上面に合うようにする
+  [InkCut]::Process("$raw\stage-platform-bridge-01.png", "$stage\platform-bridge-0.png", 0.0, 1.0, 0.35, 1.0)
+}
+if (Test-Path "$raw\stage-platform-bridge-02.png") {
+  [InkCut]::Process("$raw\stage-platform-bridge-02.png", "$stage\platform-bridge-1.png", 0.0, 1.0, 0.35, 1.0)
 }
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-0.png", 0.00, 0.50)
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-1.png", 0.50, 1.00)
