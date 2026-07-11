@@ -480,12 +480,22 @@ New-Item -ItemType Directory -Force $enemy | Out-Null
 [InkCut]::Process("$raw\enemy-oni-01.png", "$enemy\oni-sweep.png", 0.691, 1.00, 0.0, 0.88)
 
 # ボス狂筆4ポーズ(D-15、v1.5.5)。①構え ②振りかぶり ③書き殴り(横に広い) ④怯み。
-# 境界は目視推定(採用時に実測調整)。下端の番号は fy 0.90 で除去
+# 窓を内側に詰めて隣ポーズの写り込みを除去(達也さん指摘 2026-07-12「四方に無駄なもの」)
 if (Test-Path "$raw\enemy-boss-01.png") {
-  [InkCut]::Process("$raw\enemy-boss-01.png", "$enemy\boss-hover.png",   0.00, 0.235, 0.0, 0.90)
-  [InkCut]::Process("$raw\enemy-boss-01.png", "$enemy\boss-windup.png",  0.235, 0.455, 0.0, 0.90)
-  [InkCut]::Process("$raw\enemy-boss-01.png", "$enemy\boss-write.png",   0.455, 0.79, 0.0, 0.90)
-  [InkCut]::Process("$raw\enemy-boss-01.png", "$enemy\boss-stagger.png", 0.79, 1.00, 0.0, 0.90)
+  [InkCut]::Process("$raw\enemy-boss-01.png", "$enemy\boss-hover.png",   0.01, 0.222, 0.03, 0.895)
+  [InkCut]::Process("$raw\enemy-boss-01.png", "$enemy\boss-windup.png",  0.248, 0.438, 0.03, 0.895)
+  [InkCut]::Process("$raw\enemy-boss-01.png", "$enemy\boss-write.png",   0.468, 0.772, 0.03, 0.895)
+  [InkCut]::Process("$raw\enemy-boss-01.png", "$enemy\boss-stagger.png", 0.802, 0.99, 0.03, 0.895)
+}
+# ボスの攻撃線3種(D-27)。生成が届いたら自動処理(未着は墨帯でフォールバック)
+if (Test-Path "$raw\boss-stroke-01.png") {
+  [InkCut]::Process("$raw\boss-stroke-01.png", "$enemy\boss-stroke-h.png", 0.0, 1.0)
+}
+if (Test-Path "$raw\boss-stroke-02.png") {
+  [InkCut]::Process("$raw\boss-stroke-02.png", "$enemy\boss-stroke-v.png", 0.0, 1.0)
+}
+if (Test-Path "$raw\boss-stroke-03.png") {
+  [InkCut]::Process("$raw\boss-stroke-03.png", "$enemy\boss-stroke-wave.png", 0.0, 1.0)
 }
 
 # 飛沫の粒シート: 4列×3行の格子を1粒ずつ切り出す

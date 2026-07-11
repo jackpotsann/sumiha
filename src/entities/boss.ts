@@ -4,7 +4,7 @@
 // 形態2「文字」・形態3「狂」は6bで拡張する(formの器だけ先に用意)。
 
 export type BossPhase = 'entering' | 'hover' | 'writing' | 'rest' | 'stunned' | 'dying' | 'gone';
-export type StrokeKind = 'horizontal' | 'vertical' | 'high';
+export type StrokeKind = 'horizontal' | 'vertical' | 'high' | 'wave' | 'special';
 
 export interface BossStroke {
   kind: StrokeKind;
@@ -12,7 +12,8 @@ export interface BossStroke {
   y: number;
   w: number;
   h: number;
-  t: number; // 経過秒(GUIDEまで予告、GUIDE〜GUIDE+ACTIVEが実体)
+  t: number; // 経過秒(GUIDEまで予告、GUIDE〜が実体。specialは負から始めて予告を長く)
+  vx?: number; // wave(地を走る墨の波)のみ: 実体化後の走行速度
 }
 
 export interface BossCtx {
@@ -29,7 +30,12 @@ export const STROKE_ACTIVE_SEC = 0.45; // 実体(当たり判定あり)の長さ
 export const BOSS_ENTER_SEC = 1.2;
 export const BOSS_REST_SEC = 2.0; // 床に降りて墨を吸う隙
 export const BOSS_STUN_SEC = 2.2; // パリィ怯み
-const WRITE_INTERVAL_SEC = 2.4; // hoverから次の書きまで
+/** hoverから次の書きまで(形態1/2/3。達也さん要望 2026-07-12「間隔が早くなる」) */
+export const FORM_WRITE_INTERVAL: readonly [number, number, number] = [2.4, 1.8, 1.3];
+export const WAVE_ACTIVE_SEC = 2.6; // 波の実体が走り続ける時間
+export const SPECIAL_EXTRA_GUIDE = 0.5; // 必殺「大払い」の追加予告(合計1.3s)
+const WAVE_SPEED = 430; // 波の走行速度
+const SPECIAL_LINE_ALT = 130; // 大払いの高さ(ジャンプで越える)
 const WRITE_CAST_SEC = 0.7; // 書いている動作時間(この間に穂の薙ぎ判定が出る)
 const SWEEP_FROM = 0.3; // 書き動作中の穂の薙ぎ判定の窓
 const SWEEP_TO = 0.55;
@@ -81,7 +87,14 @@ export class KyohitsuBoss {
     for (let i = this.strokes.length - 1; i >= 0; i--) {
       const s = this.strokes[i];
       s.t += dt;
-      if (s.t >= STROKE_GUIDE_SEC + STROKE_ACTIVE_SEC) this.strokes.splice(i, 1);
+      // 波は実体化後に地を走る(足元攻撃。達也さん要望 2026-07-12)
+      if (s.kind === 'wave' && s.t >= STROKE_GUIDE_SEC && s.vx !== undefined) {
+        s.x += s.vx * dt;
+      }
+      const life =
+        STROKE_GUIDE_SEC + (s.kind === 'wave' ? WAVE_ACTIVE_SEC : STROKE_ACTIVE_SEC);
+      const offField = s.x + s.w < ctx.minX - 200 || s.x > ctx.maxX + 200;
+      if (s.t >= life || offField) this.strokes.splice(i, 1);
     }
 
     this.facing = ctx.playerX >= this.x ? 1 : -1;
@@ -96,12 +109,19 @@ export class KyohitsuBoss {
         const step = Math.sign(dx) * Math.min(Math.abs(dx), HOVER_SPEED * dt);
         this.x = Math.min(ctx.maxX - BODY_W / 2, Math.max(ctx.minX + BODY_W / 2, this.x + step));
         this.yCenter = ctx.groundY - HOVER_ALT + Math.sin(this.age * BOB_SPEED) * BOB_AMP;
-        if (this.t >= WRITE_INTERVAL_SEC) this.setPhase('writing');
+        if (this.t >= FORM_WRITE_INTERVAL[this.form - 1]) this.setPhase('writing');
         break;
       }
       case 'writing':
         if (this.t >= WRITE_CAST_SEC) {
-          this.castStroke(ctx);
+          // 形態3は3回に1度、必殺「大払い」(達也さん要望 2026-07-12「必殺技」)
+          if (this.form === 3 && this.writeCount % 3 === 2) {
+            this.castSpecial(ctx);
+          } else {
+            this.castStroke(ctx);
+            // 形態2以降は2本同時(達也さん要望「同時攻撃」)
+            if (this.form >= 2) this.castStroke(ctx);
+          }
           this.writeCount++;
           this.setPhase(this.writeCount % 2 === 0 ? 'rest' : 'hover');
         }
@@ -122,11 +142,36 @@ export class KyohitsuBoss {
     }
   }
 
+  /** 必殺「大払い」: 画面幅の横薙ぎ(長い予告→ジャンプで凌ぐ) */
+  private castSpecial(ctx: BossCtx): void {
+    this.strokes.push({
+      kind: 'special',
+      x: ctx.minX,
+      y: ctx.groundY - SPECIAL_LINE_ALT,
+      w: ctx.maxX - ctx.minX,
+      h: 46,
+      t: -SPECIAL_EXTRA_GUIDE,
+    });
+  }
+
   /** 空中に墨線を書く(ガイド→実体)。狙いは書いた瞬間のプレイヤー位置 */
   private castStroke(ctx: BossCtx): void {
-    const kinds: StrokeKind[] = ['horizontal', 'vertical', 'high'];
+    const kinds: StrokeKind[] = ['horizontal', 'vertical', 'wave', 'high'];
     const kind = kinds[this.nextKind % kinds.length];
     this.nextKind++;
+    if (kind === 'wave') {
+      // 地を走る墨の波(足元攻撃): ボスの足元からプレイヤー方向へ走る
+      this.strokes.push({
+        kind,
+        x: this.x - 65,
+        y: ctx.groundY - 58,
+        w: 130,
+        h: 58,
+        t: 0,
+        vx: (ctx.playerX >= this.x ? 1 : -1) * WAVE_SPEED,
+      });
+      return;
+    }
     if (kind === 'horizontal') {
       // 足元の横一文字(ジャンプで回避)
       this.strokes.push({
@@ -163,7 +208,9 @@ export class KyohitsuBoss {
   /** 実体化中(当たり判定あり)の墨線 */
   activeStrokes(): BossStroke[] {
     return this.strokes.filter(
-      (s) => s.t >= STROKE_GUIDE_SEC && s.t < STROKE_GUIDE_SEC + STROKE_ACTIVE_SEC,
+      (s) =>
+        s.t >= STROKE_GUIDE_SEC &&
+        s.t < STROKE_GUIDE_SEC + (s.kind === 'wave' ? WAVE_ACTIVE_SEC : STROKE_ACTIVE_SEC),
     );
   }
 

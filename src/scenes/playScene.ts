@@ -33,6 +33,7 @@ import { InkSplatterView } from '../ink/inkSplatterView';
 import { InkStainLayer } from '../ink/inkStain';
 import { MiswriteView } from '../ink/miswriteView';
 import { BOSS_MAX_HP, KyohitsuBoss, STROKE_GUIDE_SEC } from '../entities/boss';
+import type { BossStroke } from '../entities/boss';
 import { BossView } from '../entities/bossView';
 import { CrumbleController } from '../stages/crumble';
 import { ParallaxView } from '../stages/parallaxView';
@@ -232,7 +233,10 @@ export class PlayScene implements Scene {
   // ボス「狂筆」(v1.5.5、goalKind==='boss'のステージのみ)
   private boss: KyohitsuBoss | null = null;
   private bossView: BossView | null = null;
-  private readonly bossStrokeG = new Graphics(); // ボスの墨線(予告+実体)
+  private readonly bossStrokeG = new Graphics(); // ボスの墨線(画像未配置時の墨帯)
+  private readonly bossStrokeLayer = new Container(); // ボスの墨線(Gemini画像 D-27)
+  private readonly bossStrokeTexs: { h?: Texture; v?: Texture; wave?: Texture } = {};
+  private readonly bossStrokeSprites = new Map<BossStroke, Sprite>();
   private readonly bossHpG = new Graphics(); // 筆形HPゲージ(HUD)
   private bossHitSwing = -1; // 1振り1ヒットの管理(敵と同じ方式)
   // 道中の小鐘(SPEC 6.5 v1.5.3): 斬ると波紋+周囲の敵が怯む
@@ -316,9 +320,10 @@ export class PlayScene implements Scene {
     );
     void this.buildBells();
     if (this.boss && this.bossView) {
-      this.world.addChild(this.bossStrokeG);
+      this.world.addChild(this.bossStrokeG, this.bossStrokeLayer);
       this.enemyLayer.addChild(this.bossView.view);
       this.container.addChild(this.bossHpG);
+      void this.loadBossStrokeArt();
     }
     // パララックス背景はworldより奥(カメラより遅く動くのでworldの外に置く)
     this.container.addChild(this.parallax.view, this.world);
@@ -956,6 +961,23 @@ export class PlayScene implements Scene {
     }
   }
 
+  /** ボスの墨線画像(D-27)。未生成は想定内(墨帯で動く) */
+  private async loadBossStrokeArt(): Promise<void> {
+    const base = import.meta.env.BASE_URL;
+    const files: Array<[keyof typeof this.bossStrokeTexs, string]> = [
+      ['h', 'boss-stroke-h.png'],
+      ['v', 'boss-stroke-v.png'],
+      ['wave', 'boss-stroke-wave.png'],
+    ];
+    for (const [key, f] of files) {
+      try {
+        this.bossStrokeTexs[key] = await Assets.load<Texture>(`${base}art/enemy/${f}`);
+      } catch {
+        // 未生成はスキップ
+      }
+    }
+  }
+
   /** ボスの生成/湧き直し(リスタート時)。attach=trueでビューをレイヤーへ載せ直す */
   private initBoss(attach: boolean): void {
     this.bossView?.destroy();
@@ -977,17 +999,47 @@ export class PlayScene implements Scene {
     });
     this.bossView.sync();
 
-    // 墨線: 予告=薄墨の明滅、実体=濃墨(SPEC 6.4「書いた線が実体化して襲う」)
+    // 墨線: 予告=薄墨の明滅、実体=濃墨(SPEC 6.4「書いた線が実体化して襲う」)。
+    // Gemini画像(D-27)が届いていれば伸縮して使い、無い種類は墨帯で描く
     this.bossStrokeG.clear();
+    const seen = new Set<BossStroke>();
     for (const s of b.strokes) {
-      if (s.t < STROKE_GUIDE_SEC) {
+      const guide = s.t < STROKE_GUIDE_SEC;
+      const alpha = guide ? 0.15 + 0.08 * Math.sin(this.uiTime * 10) : 0.95;
+      const tex =
+        s.kind === 'vertical'
+          ? this.bossStrokeTexs.v
+          : s.kind === 'wave'
+            ? this.bossStrokeTexs.wave
+            : this.bossStrokeTexs.h;
+      if (tex) {
+        seen.add(s);
+        let sp = this.bossStrokeSprites.get(s);
+        if (!sp) {
+          sp = new Sprite(tex);
+          sp.anchor.set(0.5);
+          this.bossStrokeLayer.addChild(sp);
+          this.bossStrokeSprites.set(s, sp);
+        }
+        sp.position.set(s.x + s.w / 2, s.y + s.h / 2);
+        sp.width = s.w + 26;
+        sp.height = s.h + 26;
+        if (s.vx !== undefined && s.vx < 0) sp.scale.x = -Math.abs(sp.scale.x);
+        sp.alpha = alpha;
+      } else if (guide) {
         this.bossStrokeG
           .roundRect(s.x, s.y, s.w, s.h, Math.min(s.w, s.h) / 2)
-          .fill({ color: COLOR_SUMI_DARK, alpha: 0.14 + 0.08 * Math.sin(this.uiTime * 10) });
+          .fill({ color: COLOR_SUMI_DARK, alpha });
       } else {
         this.bossStrokeG
           .roundRect(s.x - 6, s.y - 4, s.w + 12, s.h + 8, Math.min(s.w, s.h) / 2)
           .fill({ color: COLOR_SUMI_DARK, alpha: 0.92 });
+      }
+    }
+    for (const [s, sp] of this.bossStrokeSprites) {
+      if (!seen.has(s)) {
+        sp.destroy();
+        this.bossStrokeSprites.delete(s);
       }
     }
 

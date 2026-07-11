@@ -100,3 +100,41 @@ describe('狂筆: 被弾・怯み・撃破', () => {
     expect(b.phase).toBe('hover');
   });
 });
+
+describe('狂筆: 強化(6b、達也さん要望 2026-07-12)', () => {
+  function forceWrite(b: KyohitsuBoss): void {
+    for (let i = 0; i < 60 * 12 && b.phase !== 'writing'; i++) b.update(FIXED_DT, ctx());
+    expect(b.phase).toBe('writing');
+    advance(b, 0.75);
+  }
+  it('形態2は2本同時に書く(同時攻撃)', () => {
+    const b = new KyohitsuBoss(1500, GROUND);
+    advance(b, BOSS_ENTER_SEC + FIXED_DT * 2);
+    b.hp = 16; // 形態2
+    forceWrite(b);
+    expect(b.strokes.length).toBe(2);
+  });
+  it('地を走る墨の波は実体化後に移動する(足元攻撃)', () => {
+    const b = new KyohitsuBoss(1500, GROUND);
+    advance(b, BOSS_ENTER_SEC + FIXED_DT * 2);
+    b.hp = 16;
+    forceWrite(b); // 横+縦
+    forceWrite(b); // 波+高线
+    const wave = b.strokes.find((s) => s.kind === 'wave');
+    expect(wave).toBeDefined();
+    const x0 = wave?.x ?? 0;
+    advance(b, STROKE_GUIDE_SEC + 0.3);
+    expect(Math.abs((wave?.x ?? 0) - x0)).toBeGreaterThan(50);
+  });
+  it('形態3は3回に1度、画面幅の必殺「大払い」を放つ', () => {
+    const b = new KyohitsuBoss(1500, GROUND);
+    advance(b, BOSS_ENTER_SEC + FIXED_DT * 2);
+    b.hp = 8; // 形態3
+    forceWrite(b);
+    forceWrite(b);
+    forceWrite(b); // 3回目=必殺
+    const sp = b.strokes.find((s) => s.kind === 'special');
+    expect(sp).toBeDefined();
+    expect(sp?.w ?? 0).toBeGreaterThan(2000);
+  });
+});
