@@ -171,10 +171,23 @@ export class TerrainView {
         const sc = (LOGICAL_HEIGHT * GOAL_PROP_HEIGHT_RATIO) / goalProp.height;
         s.scale.set(sc);
         s.position.set(trigger.x, gy);
-        const backW = goalProp.width * sc * 0.88;
-        const backH = LOGICAL_HEIGHT * GOAL_PROP_HEIGHT_RATIO * 0.92;
-        const back = new Graphics()
-          .rect(trigger.x - backW / 2, gy - backH, backW, backH)
+        // 下地はくっきりした矩形だと「切り抜き」に見えるため、外周を段階的に
+        // 透明へ落として和紙にとかす(達也さん指摘 2026-07-12「透過の部分がめだつ」)
+        const backW = goalProp.width * sc * 0.84;
+        const backH = LOGICAL_HEIGHT * GOAL_PROP_HEIGHT_RATIO * 0.9;
+        const feather = 90;
+        const back = new Graphics();
+        const steps = 8;
+        for (let i = steps; i >= 1; i--) {
+          const t = i / steps;
+          const w = backW + feather * t;
+          const h = backH + (feather / 2) * t;
+          back
+            .roundRect(trigger.x - w / 2, gy - h, w, h, 46)
+            .fill({ color: COLOR_WASHI, alpha: 0.18 });
+        }
+        back
+          .roundRect(trigger.x - backW / 2, gy - backH, backW, backH, 30)
           .fill({ color: COLOR_WASHI });
         this.imageLayer.addChild(back, s);
       }
