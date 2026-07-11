@@ -32,6 +32,7 @@ import { InkRainLayer } from '../ink/inkRain';
 import { InkSplatterView } from '../ink/inkSplatterView';
 import { InkStainLayer } from '../ink/inkStain';
 import { MiswriteView } from '../ink/miswriteView';
+import { CrumbleController } from '../stages/crumble';
 import { ParallaxView } from '../stages/parallaxView';
 import {
   advanceCheckpointX,
@@ -61,6 +62,16 @@ const SLASH_FADE_TIME = 0.28;
 
 // ステージスポーン(SPEC 6.6): プレイヤーがこの距離まで近づいたら発動(一度きり)
 const SPAWN_ACTIVATION_DIST = 620;
+// 道中の小鐘(SPEC 6.5 v1.5.3、視覚・ギミック定数)
+const BELL_FRAME_H = 96; // 仮表示の木組みの高さ
+const BELL_COOLDOWN_SEC = 6; // 一度鳴らしてから再度鳴らせるまで
+const BELL_STUN_SEC = 2.5; // 周囲の敵の怯み時間
+const BELL_STUN_RANGE = 430; // 怯みが届く水平距離
+// ゴールの鐘(S3、SPEC 6.5 v1.5.3): 鐘楼(goal-temple)の鐘の当たり枠(画像内の相対位置から算出)
+const GOAL_TEMPLE_HEIGHT_RATIO = 0.52; // terrainViewのGOAL_PROP_HEIGHT_RATIOと同値
+const GOAL_BELL_TOP_RATIO = 0.62; // 構造物の高さに対する鐘の上端(下からの比)
+const GOAL_BELL_H_RATIO = 0.34;
+const GOAL_BELL_W = 130;
 const SPAWN_GROUP_SPACING = 70; // count>1のとき横に並べる間隔(SPEC 6.4: 群れ)
 const CROW_TRAIL_INTERVAL = 0.12; // 飛行軌跡の飛沫間隔(SPEC 5.7)
 
@@ -215,6 +226,11 @@ export class PlayScene implements Scene {
   private goalDone = false; // 一画を斬った(完成演出中)
   private goalT = 0;
   private goalFx: Graphics | null = null; // 完成の墨の波紋
+  private readonly crumble: CrumbleController | null; // 崩れる足場(S3)
+  // 道中の小鐘(SPEC 6.5 v1.5.3): 斬ると波紋+周囲の敵が怯む
+  private bells: { x: number; y: number; rect: Rect; cooldown: number }[] = [];
+  private bellFx: Graphics | null = null; // 小鐘の波紋
+  private bellRings: { x: number; y: number; t: number }[] = [];
   private paused = false; // ポーズ「休筆」(SPEC 7 v1.5)
   private pauseOverlay: Container | null = null;
   private currentPlatforms: StagePlatform[]; // 前フレームの実効足場(搬送の判定に使う)
@@ -265,6 +281,11 @@ export class PlayScene implements Scene {
     this.terrain = new TerrainView(this.stageData);
     // 墨の雨(SPEC 6.5): weatherを持つステージだけ生成
     this.rain = this.stageData.weather === 'ink_rain' ? new InkRainLayer() : null;
+    // 崩れる足場(SPEC 6.6 v1.5.3)
+    const crumbleIdx = this.stageData.platforms
+      .map((p, i) => (p.crumble ? i : -1))
+      .filter((i) => i >= 0);
+    this.crumble = crumbleIdx.length > 0 ? new CrumbleController(crumbleIdx) : null;
   }
 
   enter(): void {
@@ -283,6 +304,7 @@ export class PlayScene implements Scene {
       this.splatterView.view,
       this.hitboxOverlay,
     );
+    this.buildBells();
     // パララックス背景はworldより奥(カメラより遅く動くのでworldの外に置く)
     this.container.addChild(this.parallax.view, this.world);
     // 墨の雨は世界の手前・HUDの奥(画面全体に降らせる)
@@ -374,9 +396,11 @@ export class PlayScene implements Scene {
       // 未生成は想定内(フォント表示のまま)
     }
 
-    // ゴール「一画斬り」の章文字(D-17)。両方読めたときだけ的を組み立てる
+    // ゴールの的(SPEC 6.5): 鐘ゴール(S3、鐘楼の鐘を斬る)か、章文字の一画斬り
     const info = STAGE_INFO[this.stageIndex];
-    if (info) {
+    if (info?.goalKind === 'bell') {
+      this.buildBellGoal();
+    } else if (info) {
       const art = info.goalArt;
       try {
         const [goalBase, goalLast] = await Promise.all([
@@ -512,6 +536,36 @@ export class PlayScene implements Scene {
     if (standIdx >= 0 && this.stageData.platforms[standIdx].move) {
       this.player.x += platformsNow[standIdx].x - this.currentPlatforms[standIdx].x;
       this.player.y += platformsNow[standIdx].y - this.currentPlatforms[standIdx].y;
+    }
+    // 崩れる足場(SPEC 6.6 v1.5.3): 乗ると揺れ→崩落(判定を無効化)→数秒で復活
+    if (this.crumble) {
+      const collapsed = this.crumble.update(dt, standIdx);
+      for (const i of collapsed) {
+        const p = this.stageData.platforms[i];
+        this.splatter.emit({
+          x: p.x + p.w / 2,
+          y: p.y + 8,
+          dirX: 0,
+          dirY: 0.3,
+          speed: tuning.splatterSpeed * 0.9,
+          count: Math.round(tuning.splatterCount * 1.2),
+          spread: 5,
+        });
+      }
+      const states = this.crumble.indices().map((i) => {
+        const phase = this.crumble?.phaseOf(i) ?? 'intact';
+        if (phase === 'gone') {
+          // 判定を画面外へ逃がして無効化(インデックスを保つため要素は残す)
+          platformsNow[i] = { ...platformsNow[i], y: 100000 };
+        }
+        const shake = this.crumble?.shakeOf(i) ?? 0;
+        return {
+          index: i,
+          visible: phase !== 'gone',
+          shakeX: shake > 0 ? (Math.random() - 0.5) * 2 * shake * 5 : 0,
+        };
+      });
+      this.terrain.updateCrumble(states);
     }
     this.currentPlatforms = platformsNow;
     this.player.update(dt, filtered, moveTuning, platformsNow, this.stageData.width);
@@ -685,9 +739,9 @@ export class PlayScene implements Scene {
     if (this.goalGuide && !this.goalDone) {
       this.goalGuide.alpha = 0.16 + 0.08 * Math.sin(this.uiTime * 3);
     }
-    if (this.goalDone && this.goalGuide && this.goalFx && this.goalRect && !this.cleared) {
+    if (this.goalDone && this.goalFx && this.goalRect && !this.cleared) {
       this.goalT += dt;
-      this.goalGuide.alpha = Math.min(1, 0.24 + this.goalT / 0.15);
+      if (this.goalGuide) this.goalGuide.alpha = Math.min(1, 0.24 + this.goalT / 0.15);
       this.goalFx.clear();
       const cx = this.goalRect.x + this.goalRect.w / 2;
       const cy = this.goalRect.y + this.goalRect.h * 0.5;
@@ -707,6 +761,7 @@ export class PlayScene implements Scene {
         this.startClear();
       }
     }
+    this.updateBells(dt); // 道中の小鐘(SPEC 6.5 v1.5.3)
     this.hpHud.sync(dt); // 「正」の朱の弾け・書き直しアニメ
     this.livesHud.sync(dt); // 墨玉の雫アニメ
     this.miswrite.update(dt); // 書き損じ演出(非再生時は何もしない)
@@ -1002,7 +1057,7 @@ export class PlayScene implements Scene {
    */
   private checkClearTrigger(): void {
     if (this.fsm.state === 'dead') return;
-    if (this.goalGuide && this.goalRect) {
+    if (this.goalRect) {
       if (this.goalDone) return; // 完成演出中(波紋の後にstartClearが呼ばれる)
       const atk = this.fsm.attackHitbox(
         this.player.x,
@@ -1038,6 +1093,75 @@ export class PlayScene implements Scene {
     }
   }
 
+  /** 道中の小鐘(SPEC 6.5 v1.5.3)を組み立てる。
+   * 見た目は仮表示(コード描画)— D-23のGemini生成が届いたら差し替える */
+  private buildBells(): void {
+    const bellProps = this.stageData.props.filter((p) => p.type === 'bell');
+    if (bellProps.length === 0) return;
+    this.bellFx = new Graphics();
+    this.world.addChild(this.bellFx);
+    for (const p of bellProps) {
+      const gy = groundYAt(this.stageData, p.x);
+      const g = new Graphics();
+      // 仮表示: 木組み+釣り鐘のシルエット
+      g.moveTo(-36, 0).lineTo(-27, -BELL_FRAME_H).stroke({ color: COLOR_SUMI_DARK, width: 6, alpha: 0.85 });
+      g.moveTo(36, 0).lineTo(27, -BELL_FRAME_H).stroke({ color: COLOR_SUMI_DARK, width: 6, alpha: 0.85 });
+      g.rect(-42, -BELL_FRAME_H - 8, 84, 9).fill({ color: COLOR_SUMI_DARK, alpha: 0.85 });
+      g.ellipse(0, -BELL_FRAME_H + 34, 17, 24).fill({ color: COLOR_SUMI_DARK, alpha: 0.92 });
+      g.rect(-19, -BELL_FRAME_H + 54, 38, 6).fill({ color: COLOR_SUMI_DARK, alpha: 0.92 });
+      g.position.set(p.x, gy);
+      this.enemyLayer.addChildAt(g, 0); // 敵より奥・地形より手前
+      this.bells.push({
+        x: p.x,
+        y: gy - BELL_FRAME_H + 34,
+        rect: { x: p.x - 26, y: gy - BELL_FRAME_H + 6, w: 52, h: 58 },
+        cooldown: 0,
+      });
+    }
+  }
+
+  /** 小鐘の判定と波紋(SPEC 6.5 v1.5.3): 斬ると「ゴォーン」+波紋で周囲の敵が数秒怯む */
+  private updateBells(dt: number): void {
+    if (this.bells.length === 0 || !this.bellFx) return;
+    const atk =
+      this.fsm.state === 'dead'
+        ? null
+        : this.fsm.attackHitbox(this.player.x, this.player.y, this.player.width, this.player.height, tuning);
+    for (const b of this.bells) {
+      b.cooldown = Math.max(0, b.cooldown - dt);
+      if (atk && b.cooldown <= 0 && aabbOverlap(atk, b.rect)) {
+        b.cooldown = BELL_COOLDOWN_SEC;
+        this.bellRings.push({ x: b.x, y: b.y, t: 0 });
+        this.hitstopTimer = tuning.hitstopNormalMs / 1000;
+        playSlashSe(3, tuning); // ゴーン(重い一撃と同じ手続きSEで代用。専用SEは磨き込みで)
+        for (const e of this.enemies) {
+          if (e.state === 'active' && Math.abs(e.x - b.x) <= BELL_STUN_RANGE) e.stun(BELL_STUN_SEC);
+        }
+      }
+    }
+    // 波紋(ゴール完成と同じ描き味)
+    this.bellFx.clear();
+    for (let i = this.bellRings.length - 1; i >= 0; i--) {
+      const r = this.bellRings[i];
+      r.t += dt;
+      if (r.t >= 0.9) {
+        this.bellRings.splice(i, 1);
+        continue;
+      }
+      for (const [delay, width] of [
+        [0, 3],
+        [0.15, 2],
+      ] as const) {
+        const rt = r.t - delay;
+        if (rt > 0 && rt < 0.8) {
+          this.bellFx
+            .circle(r.x, r.y, 40 + rt * 640)
+            .stroke({ color: COLOR_SUMI_DARK, width, alpha: 0.5 * (1 - rt / 0.8) });
+        }
+      }
+    }
+  }
+
   /** クリア開始(演出の起動)。一画斬り完成後、または(画像未配置時の)トリガー通過で呼ばれる */
   private startClear(): void {
     this.cleared = true;
@@ -1053,6 +1177,23 @@ export class PlayScene implements Scene {
       count: Math.round(tuning.splatterCount * 1.5),
       spread: 4,
     });
+  }
+
+  /** ゴールの鐘(S3、SPEC 6.5 v1.5.3): 鐘楼(goal-temple)の鐘を斬ると波紋→クリア。
+   * 章文字は出さない(達也さん指定 2026-07-12「代わりに文字は削除」) */
+  private buildBellGoal(): void {
+    const trigger = this.stageData.triggers.find((t) => t.type === 'stage_clear');
+    if (!trigger) return;
+    const groundY = groundYAt(this.stageData, trigger.x);
+    const h = LOGICAL_HEIGHT * GOAL_TEMPLE_HEIGHT_RATIO;
+    this.goalFx = new Graphics();
+    this.world.addChild(this.goalFx);
+    this.goalRect = {
+      x: trigger.x - GOAL_BELL_W / 2,
+      y: groundY - h * GOAL_BELL_TOP_RATIO,
+      w: GOAL_BELL_W,
+      h: h * GOAL_BELL_H_RATIO,
+    };
   }
 
   /** ゴール「一画斬り」の的を組み立てる(章の文字=本体+最後の一画のガイド) */

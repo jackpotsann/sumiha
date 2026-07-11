@@ -56,6 +56,15 @@ const DEFAULT_PLATFORM_POOL = PLATFORM_POOLS.stage1_bamboo;
 const MOVING_POOLS: Record<string, readonly PlatformSkin[]> = {
   stage3_temple: [{ file: 'platform-cloud-0.png' }, { file: 'platform-cloud-1.png' }],
 };
+// JSONの platform.skin による明示スキン(SPEC 6.6 v1.5.3)。wallは胴を地面まで描く
+// (達也さん指定 2026-07-12「塀の一番下は地面につく」「全部を見せられない高さなら塀は使わない」)
+const SKIN_FILES: Record<string, { files: readonly string[]; wall?: boolean }> = {
+  wall: { files: ['platform-wall-0.png', 'platform-wall-1.png'], wall: true },
+  bridge: { files: ['platform-bridge-0.png', 'platform-bridge-1.png'] },
+  rock: { files: ['platform-rock-0.png', 'platform-rock-2.png'] },
+  cloud: { files: ['platform-cloud-0.png', 'platform-cloud-1.png'] },
+};
+const WALL_GROUND_SINK = 24; // 塀の根元を地面へ沈めて接地させる
 const LANTERN_HEIGHT = 130; // 仮表示・画像共通の灯籠の高さ
 const LANTERN_LIGHT_Y = 77; // 根元から火袋(明かり窓)中心までの高さ
 // 灯りの放射グラデーション近似(同心円を外側から重ねる): [半径, アルファ]
@@ -97,22 +106,44 @@ export class TerrainView {
   private t = 0; // 動く足場の位相(playSceneのstageTimeと同じ刻みで進む)
   private destroyed = false;
 
+  // 崩れる足場のビュー同期用(stage.platformsのインデックス→スプライト)
+  private readonly floatSprites = new Map<number, { sprite: Sprite; baseX: number }>();
+
   constructor(private readonly stage: StageData) {
     this.buildLanterns();
     this.view.addChild(this.imageLayer, this.lanternLayer);
     void this.load();
   }
 
+  /** 崩れる足場(SPEC 6.6 v1.5.3)の見た目: 揺れ・崩落(非表示)・復活。playSceneが毎フレーム呼ぶ */
+  updateCrumble(states: ReadonlyArray<{ index: number; visible: boolean; shakeX: number }>): void {
+    for (const st of states) {
+      const entry = this.floatSprites.get(st.index);
+      if (!entry) continue;
+      entry.sprite.visible = st.visible;
+      entry.sprite.position.x = entry.baseX + st.shakeX;
+    }
+  }
+
   private async load(): Promise<void> {
     const base = import.meta.env.BASE_URL;
     const staticFiles = PLATFORM_POOLS[this.stage.id] ?? DEFAULT_PLATFORM_POOL;
     const movingFiles = MOVING_POOLS[this.stage.id] ?? [];
+    // 明示スキン(platform.skin)が使う画像も集めて一緒にロードする
+    const skinFiles = [
+      ...new Set(
+        this.stage.platforms.flatMap((p) =>
+          p.skin && SKIN_FILES[p.skin] ? SKIN_FILES[p.skin].files : [],
+        ),
+      ),
+    ];
     const [ground, lantern, lanternLit, goalProp, ...poolTextures] = await Promise.all([
       tryLoad(`${base}art/stage/ground-strip.png`),
       tryLoad(`${base}art/stage/lantern.png`),
       tryLoad(`${base}art/stage/lantern-lit.png`),
       tryLoad(`${base}art/stage/goal-temple.png`),
       ...[...staticFiles, ...movingFiles].map((f) => tryLoad(`${base}art/stage/${f.file}`)),
+      ...skinFiles.map((f) => tryLoad(`${base}art/stage/${f}`)),
     ]);
     if (this.destroyed) return;
     const toPool = (skins: readonly PlatformSkin[], texs: (Texture | null)[]) =>
@@ -120,7 +151,13 @@ export class TerrainView {
         .map((tex, i) => (tex ? { tex, natural: skins[i].natural === true } : null))
         .filter((e): e is { tex: Texture; natural: boolean } => e !== null);
     const floatPool = toPool(staticFiles, poolTextures.slice(0, staticFiles.length));
-    const movingPool = toPool(movingFiles, poolTextures.slice(staticFiles.length));
+    const movingPool = toPool(
+      movingFiles,
+      poolTextures.slice(staticFiles.length, staticFiles.length + movingFiles.length),
+    );
+    const skinTex = new Map(
+      skinFiles.map((f, i) => [f, poolTextures[staticFiles.length + movingFiles.length + i]]),
+    );
 
     // ゴールの寺(D-21)。stage_clearトリガーの位置に据える(未生成なら何も出ない)
     if (goalProp) {
@@ -135,7 +172,7 @@ export class TerrainView {
       }
     }
 
-    for (const p of this.stage.platforms) {
+    for (const [pi, p] of this.stage.platforms.entries()) {
       if (p.kind === 'ground' && ground) {
         const bandH = LOGICAL_HEIGHT - p.y;
         const tile = new TilingSprite({ texture: ground, width: p.w, height: bandH });
@@ -143,23 +180,40 @@ export class TerrainView {
         tile.tileScale.set(sc, sc);
         tile.position.set(p.x, p.y);
         this.imageLayer.addChild(tile);
-      } else if (p.kind === 'floating' && (floatPool.length > 0 || movingPool.length > 0)) {
-        // 動く足場は専用プール(雲)を優先(達也さん指定)。無ければ通常プール
-        const pool = p.move && movingPool.length > 0 ? movingPool : floatPool;
-        if (pool.length === 0) continue;
-        const entry = pool[decoVariantIndex(p.x, pool.length)];
-        const s = new Sprite(entry.tex);
+      } else if (p.kind === 'floating') {
+        // 明示スキン(JSON指定)を最優先、なければ動く足場=雲プール、通常=ステージプール
+        let tex: Texture | null = null;
+        let isWall = false;
+        const skinDef = p.skin ? SKIN_FILES[p.skin] : undefined;
+        if (skinDef) {
+          const cand = skinDef.files
+            .map((f) => skinTex.get(f) ?? null)
+            .filter((t): t is Texture => t !== null);
+          if (cand.length > 0) {
+            tex = cand[decoVariantIndex(p.x, cand.length)];
+            isWall = skinDef.wall === true;
+          }
+        }
+        if (!tex) {
+          const pool = p.move && movingPool.length > 0 ? movingPool : floatPool;
+          if (pool.length === 0) continue;
+          const entry = pool[decoVariantIndex(p.x, pool.length)];
+          tex = entry.tex;
+          isWall = entry.natural;
+        }
+        const s = new Sprite(tex);
         s.anchor.set(0.5, 0);
         s.width = p.w * FLOAT_WIDTH_OVERHANG;
-        if (entry.natural) {
-          // 縦横比を保って下へ伸ばす(塀の胴まで描く。乗る判定は上面のみで不変)
-          s.scale.y = Math.abs(s.scale.x);
+        if (isWall) {
+          // 塀: 胴を地面まで描いて接地させる(乗る判定は上面のみで不変)
+          s.height = groundYAt(this.stage, p.x + p.w / 2) + WALL_GROUND_SINK - (p.y - 4);
         } else {
           s.height = p.h * FLOAT_HEIGHT_RATIO;
         }
         if (decoFlipX(p.x)) s.scale.x = -s.scale.x; // 左右反転もランダムで反復感を消す
         s.position.set(p.x + p.w / 2, p.y - 4);
         this.imageLayer.addChild(s);
+        this.floatSprites.set(pi, { sprite: s, baseX: p.x + p.w / 2 });
         if (p.move) this.movingFloats.push({ sprite: s, base: p }); // 実効位置はsyncで追従
       }
     }

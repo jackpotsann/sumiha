@@ -446,11 +446,12 @@ New-Item -ItemType Directory -Force $enemy | Out-Null
 [InkCut]::Process("$raw\enemy-yari-01.png", "$enemy\yari-windup.png", 0.46, 0.66)
 [InkCut]::Process("$raw\enemy-yari-01.png", "$enemy\yari-thrust.png", 0.66, 1.00)
 # 濃墨鬼4ポーズ(2026-07-11、D-12)。②番号版を採用(①鉢巻版は頭シルエット規約と衝突し予備)。
-# 下端の番号は fy 0.92 で除去。③④境界0.691は薙ぎの帯が僅かに切れるが許容(動きの残像)
-[InkCut]::Process("$raw\enemy-oni-01.png", "$enemy\oni-idle.png",  0.00, 0.28, 0.0, 0.92)
-[InkCut]::Process("$raw\enemy-oni-01.png", "$enemy\oni-walk.png",  0.28, 0.485, 0.0, 0.92)
-[InkCut]::Process("$raw\enemy-oni-01.png", "$enemy\oni-raise.png", 0.485, 0.691, 0.0, 0.92)
-[InkCut]::Process("$raw\enemy-oni-01.png", "$enemy\oni-sweep.png", 0.691, 1.00, 0.0, 0.92)
+# 下端の番号は fy 0.88 で除去(0.92では②が足元に残った。達也さん指摘 2026-07-12)。
+# ③④境界0.691は薙ぎの帯が僅かに切れるが許容(動きの残像)
+[InkCut]::Process("$raw\enemy-oni-01.png", "$enemy\oni-idle.png",  0.00, 0.28, 0.0, 0.88)
+[InkCut]::Process("$raw\enemy-oni-01.png", "$enemy\oni-walk.png",  0.28, 0.485, 0.0, 0.88)
+[InkCut]::Process("$raw\enemy-oni-01.png", "$enemy\oni-raise.png", 0.485, 0.691, 0.0, 0.88)
+[InkCut]::Process("$raw\enemy-oni-01.png", "$enemy\oni-sweep.png", 0.691, 1.00, 0.0, 0.88)
 
 # 飛沫の粒シート: 4列×3行の格子を1粒ずつ切り出す
 for ($r = 0; $r -lt 3; $r++) {

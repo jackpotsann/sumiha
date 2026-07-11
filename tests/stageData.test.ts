@@ -330,3 +330,25 @@ describe('parseStage(spawns.y 二重ルート、SPEC 6.6 v1.5.2)', () => {
     expect(() => parseStage(raw)).toThrow(/spawns\[2\]\.y/);
   });
 });
+
+describe('parseStage(platform.skin / crumble、SPEC 6.6 v1.5.3)', () => {
+  it('skinとcrumbleが保持される', () => {
+    const raw = validRaw();
+    (raw.platforms as Record<string, unknown>[])[1].skin = 'wall';
+    (raw.platforms as Record<string, unknown>[])[1].crumble = true;
+    const s = parseStage(raw);
+    expect(s.platforms[1].skin).toBe('wall');
+    expect(s.platforms[1].crumble).toBe(true);
+  });
+  it('crumble: false はフィールド名入りのエラーで弾く(trueのみ)', () => {
+    const raw = validRaw();
+    (raw.platforms as Record<string, unknown>[])[1].crumble = false;
+    expect(() => parseStage(raw)).toThrow(/crumble/);
+  });
+  it('S3実データ: 崩れる塀と小鐘と橋がある', () => {
+    const s = parseStage(stage3Json);
+    expect(s.platforms.filter((p) => p.crumble).length).toBeGreaterThanOrEqual(2);
+    expect(s.platforms.some((p) => p.skin === 'bridge')).toBe(true);
+    expect(s.props.filter((p) => p.type === 'bell').length).toBeGreaterThanOrEqual(3);
+  });
+});

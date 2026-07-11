@@ -133,14 +133,17 @@ export class ParallaxView {
     const fars = farTextures.filter((t): t is Texture => t !== null);
     const far = fars.length === 1 ? fars[0] : null;
 
-    // 空の雲(最奥なので山より先に追加)
-    this.buildSpotSprites(this.skyLayer, skyTextures, stage.width, PARALLAX_SKY, {
-      interval: SKY_INTERVAL,
-      alpha: SKY_ALPHA,
-      yBase: SKY_Y_BASE,
-      yStep: SKY_Y_STEP,
-      scaleOf: (tex) => (LOGICAL_HEIGHT * SKY_HEIGHT_RATIO) / tex.height,
-    });
+    // 空の雲(最奥なので山より先に追加)。S3は「雲の足場」と紛らわしいため出さない
+    // (達也さん指摘 2026-07-12: 背景の雲と足場の雲の二重が不自然。遠景に雨雲は描き込み済み)
+    if (stage.id !== 'stage3_temple') {
+      this.buildSpotSprites(this.skyLayer, skyTextures, stage.width, PARALLAX_SKY, {
+        interval: SKY_INTERVAL,
+        alpha: SKY_ALPHA,
+        yBase: SKY_Y_BASE,
+        yStep: SKY_Y_STEP,
+        scaleOf: (tex) => (LOGICAL_HEIGHT * SKY_HEIGHT_RATIO) / tex.height,
+      });
+    }
     this.view.addChild(this.skyLayer);
 
     if (far) {

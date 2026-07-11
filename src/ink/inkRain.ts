@@ -17,6 +17,15 @@ const WIDTH_MIN = 1;
 const WIDTH_MAX = 2.2;
 const CAMERA_DRIFT = 0.3; // カメラ移動に対する雨の流れ係数(奥行き感)
 const MARGIN = 120; // 画面外に余分に敷く幅(傾き+カメラ流れで端が空くのを防ぐ)
+// 墨の稲妻(SPEC 6.5 v1.5.3「嵐の間」、達也さん採用 2026-07-12)
+const STRIKE_MIN_INTERVAL = 7; // 次の稲妻までの最短秒
+const STRIKE_RAND_INTERVAL = 9; // 追加のランダム幅
+const FLASH_SEC = 0.14; // 画面が和紙色に抜ける時間
+const BOLT_SEC = 0.32; // 稲妻の残像
+const SURGE_SEC = 3.0; // 雨が強まる時間
+const SURGE_MULT = 1.9; // 強まり中の雨速倍率
+const FLASH_ALPHA = 0.65;
+const COLOR_WASHI = 0xf5f0e6;
 
 interface RainDrop {
   x: number; // 画面座標(ラップして使い回す)
@@ -45,12 +54,27 @@ function newDrop(): RainDrop {
 export class InkRainLayer {
   readonly view = new Container();
   private readonly g = new Graphics();
+  private readonly fx = new Graphics(); // 稲妻と閃光
   private readonly drops: RainDrop[] = [];
   private lastCameraX: number | null = null;
+  private nextStrike = 4; // 最初の一撃は早めに(嵐の空気を先に見せる)
+  private strikeT = 999; // 現在の稲妻の経過秒(999=非発生)
+  private surgeT = 0; // 雨が強まる残り秒
+  private bolt: { x: number; y: number }[] = [];
 
   constructor() {
-    this.view.addChild(this.g);
+    this.view.addChild(this.g, this.fx);
     for (let i = 0; i < DROP_COUNT; i++) this.drops.push(newDrop());
+  }
+
+  /** 稲妻の折れ線を作る(上端から地面近くまでジグザグに降ろす) */
+  private makeBolt(): void {
+    this.bolt = [];
+    let x = MARGIN + Math.random() * (LOGICAL_WIDTH - MARGIN * 2);
+    for (let y = -10; y < LOGICAL_HEIGHT * 0.82; y += 46 + Math.random() * 40) {
+      this.bolt.push({ x, y });
+      x += (Math.random() - 0.5) * 130;
+    }
   }
 
   /** 毎フレーム呼ぶ。cameraXはワールドのカメラ位置(雨を逆方向に流して奥行きを出す) */
@@ -58,10 +82,34 @@ export class InkRainLayer {
     const dxCam = this.lastCameraX === null ? 0 : (cameraX - this.lastCameraX) * CAMERA_DRIFT;
     this.lastCameraX = cameraX;
 
+    // 墨の稲妻(嵐の間): 閃光→稲妻の残像→数秒の豪雨
+    this.nextStrike -= dt;
+    if (this.nextStrike <= 0) {
+      this.nextStrike = STRIKE_MIN_INTERVAL + Math.random() * STRIKE_RAND_INTERVAL;
+      this.strikeT = 0;
+      this.surgeT = SURGE_SEC;
+      this.makeBolt();
+    }
+    this.strikeT += dt;
+    this.surgeT = Math.max(0, this.surgeT - dt);
+    this.fx.clear();
+    if (this.strikeT < FLASH_SEC) {
+      this.fx
+        .rect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT)
+        .fill({ color: COLOR_WASHI, alpha: FLASH_ALPHA * (1 - this.strikeT / FLASH_SEC) });
+    }
+    if (this.strikeT < BOLT_SEC && this.bolt.length > 1) {
+      const a = 0.9 * (1 - this.strikeT / BOLT_SEC);
+      this.fx.moveTo(this.bolt[0].x, this.bolt[0].y);
+      for (const pt of this.bolt.slice(1)) this.fx.lineTo(pt.x, pt.y);
+      this.fx.stroke({ color: COLOR_SUMI_DARK, width: 3.5, alpha: a });
+    }
+    const m = this.surgeT > 0 ? SURGE_MULT : 1;
+
     this.g.clear();
     for (const d of this.drops) {
-      d.y += d.speed * COS_A * dt;
-      d.x += d.speed * SIN_A * dt - dxCam;
+      d.y += d.speed * m * COS_A * dt;
+      d.x += d.speed * m * SIN_A * dt - dxCam;
       // 下端を抜けたら上へ戻し、左右へ出たらラップ(粒は使い回す)
       if (d.y - d.len > LOGICAL_HEIGHT + MARGIN) {
         const fresh = newDrop();

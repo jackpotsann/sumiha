@@ -20,6 +20,10 @@ export interface StagePlatform {
   h: number;
   kind: PlatformKind;
   move?: PlatformMove; // floatingのみ。基準位置(x,y)は可動範囲の端
+  /** 見た目の明示指定(SPEC 6.6 v1.5.3: wall/bridge/rock/cloud)。省略時はステージのプールから位置ハッシュ */
+  skin?: string;
+  /** 崩れる足場(SPEC 6.6 v1.5.3)。乗ると揺れ→崩落→数秒で復活 */
+  crumble?: boolean;
 }
 
 export interface StageSpawn {
@@ -159,11 +163,16 @@ function parsePlatform(raw: unknown, path: string): StagePlatform {
   if (kind !== 'ground' && kind !== 'floating') {
     fail(`${path}.type`, `が未知の値です: ${String(r.type)}`);
   }
+  if (r.crumble !== undefined && r.crumble !== true) {
+    fail(`${path}.crumble`, 'はtrueのみ指定できます(崩れない足場はフィールドごと省略)');
+  }
   const platform: StagePlatform = {
     x: asFiniteNumber(r.x, `${path}.x`),
     y: asFiniteNumber(r.y, `${path}.y`),
     w: asPositiveNumber(r.w, `${path}.w`),
     h: asPositiveNumber(r.h, `${path}.h`),
+    skin: r.skin === undefined ? undefined : asNonEmptyString(r.skin, `${path}.skin`),
+    crumble: r.crumble === undefined ? undefined : true,
     kind,
   };
   if (r.move !== undefined) {

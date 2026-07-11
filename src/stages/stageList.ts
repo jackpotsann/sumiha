@@ -17,11 +17,13 @@ export interface StageInfo {
   name: string;
   kanji: string;
   goalArt: string;
+  /** 'bell'=鐘楼の鐘を斬るゴール(S3、SPEC 6.5 v1.5.3)。省略時は章文字の一画斬り */
+  goalKind?: 'bell';
 }
 export const STAGE_INFO: readonly StageInfo[] = [
   { chapter: '其の一', name: '竹林', kanji: '竹', goalArt: 'take' },
   { chapter: '其の二', name: '渓谷', kanji: '水', goalArt: 'mizu' },
-  { chapter: '其の三', name: '荒寺', kanji: '終', goalArt: 'shu' },
+  { chapter: '其の三', name: '荒寺', kanji: '終', goalArt: 'shu', goalKind: 'bell' },
 ];
 
 /** デバッグパネルからのステージ切替リクエスト(playSceneが消費してnullへ戻す)。
