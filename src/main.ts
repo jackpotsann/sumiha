@@ -33,9 +33,13 @@ async function boot(): Promise<void> {
   attachKeyboard(window, keyboard);
 
   const scenes = new SceneManager();
-  // ステージ遷移(v1.3.7): クリアやデバッグ選択でシーンごと作り直す(状態は全初期化)
+  // ステージ遷移(v1.3.7): クリアやデバッグ選択でシーンごと作り直す(状態は全初期化)。
+  // 呼び出し元はシーンのupdate中なので、その場でexit()すると残りのupdate処理が
+  // 破棄済みオブジェクトに触れて落ちる。次のマイクロタスクへ遅延して切り替える
   const startStage = (index: number): void => {
-    scenes.change(new PlayScene(root, keyboard, app.renderer, index, startStage));
+    queueMicrotask(() => {
+      scenes.change(new PlayScene(root, keyboard, app.renderer, index, startStage));
+    });
   };
   startStage(0);
 
