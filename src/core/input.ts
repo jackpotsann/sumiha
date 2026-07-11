@@ -11,6 +11,7 @@ export interface InputSnapshot {
   slashPressed: boolean; // 斬撃(SPEC 6.2: J / ボタン②)
   slashHeld: boolean; // 押しっぱなし(溜め斬り=一閃の判定用)
   dodgePressed: boolean; // 回避(SPEC 6.2: Shift / ボタン③フリック)
+  parryPressed: boolean; // パリィ(SPEC 6.2: K / ボタン③タップ、Phase 3)
 }
 
 export interface InputSource {
@@ -24,6 +25,7 @@ const KEYS_RIGHT = ['ArrowRight', 'KeyD'];
 const KEYS_JUMP = ['Space'];
 const KEYS_SLASH = ['KeyJ'];
 const KEYS_DODGE = ['ShiftLeft', 'ShiftRight'];
+const KEYS_PARRY = ['KeyK'];
 
 // DOMイベントに依存しない純ロジック部。テストは handleKeyDown/Up を直接叩く。
 export class KeyboardState implements InputSource {
@@ -31,6 +33,7 @@ export class KeyboardState implements InputSource {
   private jumpPressedEdge = false;
   private slashPressedEdge = false;
   private dodgePressedEdge = false;
+  private parryPressedEdge = false;
   /** キーボードが一度でも使われたか(タッチUI自動非表示の判定用、SPEC 4) */
   used = false;
 
@@ -41,6 +44,7 @@ export class KeyboardState implements InputSource {
     if (KEYS_JUMP.includes(code)) this.jumpPressedEdge = true;
     if (KEYS_SLASH.includes(code)) this.slashPressedEdge = true;
     if (KEYS_DODGE.includes(code)) this.dodgePressedEdge = true;
+    if (KEYS_PARRY.includes(code)) this.parryPressedEdge = true;
   }
 
   handleKeyUp(code: string): void {
@@ -58,6 +62,7 @@ export class KeyboardState implements InputSource {
       slashPressed: this.slashPressedEdge,
       slashHeld: KEYS_SLASH.some((c) => this.down.has(c)),
       dodgePressed: this.dodgePressedEdge,
+      parryPressed: this.parryPressedEdge,
     };
   }
 
@@ -65,6 +70,7 @@ export class KeyboardState implements InputSource {
     this.jumpPressedEdge = false;
     this.slashPressedEdge = false;
     this.dodgePressedEdge = false;
+    this.parryPressedEdge = false;
   }
 }
 
@@ -75,6 +81,7 @@ const GAME_KEYS = [
   ...KEYS_JUMP,
   ...KEYS_SLASH,
   ...KEYS_DODGE,
+  ...KEYS_PARRY,
   'ArrowUp',
   'ArrowDown',
 ];

@@ -38,6 +38,9 @@ const POSE_BY_STATE: Record<PlayerState, PoseName> = {
   dodge: 'run', // 回避: 走りポーズを深い前傾で使う(専用ポーズは必要なら後日生成)
   charge: 'raise', // 溜め: 振りかぶりで構え続ける
   issen: 'finish', // 一閃: 水平の振り抜き
+  parry: 'raise', // パリィ: 振りかぶりを「刀を立てた構え」として使う
+  parrySuccess: 'finish', // 弾いた決め
+  parryFail: 'hurt', // 空振りの隙(体勢を崩す)
   hurt: 'hurt',
   dead: 'hurt',
 };

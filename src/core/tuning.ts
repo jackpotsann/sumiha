@@ -35,6 +35,8 @@ export interface Tuning {
   seBrightness: number; // 斬撃SEのフィルタ中心周波数 Hz
   seWeight: number; // 斬撃SEの重厚さ 0-1(低域「ドンッ」レイヤーの量)
   hitstopNormalMs: number; // ms 通常ヒットストップ(SPEC 6.1: 40ms)
+  hitstopParryMs: number; // ms パリィ成功時(SPEC 6.1: 80ms)
+  parryRayCount: number; // パリィ成功バーストの放射本数(SPEC 5.6: 初期値16)
 }
 
 export const tuning: Tuning = {
@@ -67,6 +69,8 @@ export const tuning: Tuning = {
   seBrightness: 1800,
   seWeight: 0.7,
   hitstopNormalMs: 40,
+  hitstopParryMs: 80,
+  parryRayCount: 16,
 };
 
 // デバッグ用フラグ(CLAUDE.md: 当たり判定の可視化ON/OFF・無敵チート)。
@@ -122,4 +126,6 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { key: 'seBrightness', label: '斬撃SE明るさ (Hz)', min: 400, max: 4000, step: 100 },
   { key: 'seWeight', label: '斬撃SE重厚さ', min: 0, max: 1, step: 0.05 },
   { key: 'hitstopNormalMs', label: 'ヒットストップ (ms)', min: 0, max: 200, step: 10 },
+  { key: 'hitstopParryMs', label: 'パリィヒットストップ (ms)', min: 0, max: 200, step: 10 },
+  { key: 'parryRayCount', label: 'パリィ放射本数', min: 4, max: 32, step: 2 },
 ];

@@ -97,9 +97,15 @@ export class EnemyView {
     } else if (e.state === 'active') {
       this.spawnFx.clear();
       this.sprite.alpha = 1;
-      if (e.kind === 'ashigaru') {
-        // 歩きの上下動(わずか)
-        this.sprite.scale.y = s * (1 + Math.sin(e.age * 9) * 0.02);
+      if (e.isStunned) {
+        // 怯み(パリィ成功): のけぞって小刻みに震える=「今が反撃チャンス」の合図
+        this.sprite.rotation = -e.facing * 0.18 + Math.sin(e.age * 36) * 0.04;
+      } else {
+        this.sprite.rotation = 0;
+        if (e.kind === 'ashigaru') {
+          // 歩きの上下動(わずか)
+          this.sprite.scale.y = s * (1 + Math.sin(e.age * 9) * 0.02);
+        }
       }
     } else if (e.state === 'dying') {
       // ほどけて崩れる: 薄れながら沈む(四散の飛沫はplayScene側、SPEC 5.5)

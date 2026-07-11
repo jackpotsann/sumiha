@@ -167,3 +167,31 @@ describe('竹槍兵(SPEC 6.4: 間合いを取り突き)', () => {
     expect(e.spearHitbox()).toBeNull();
   });
 });
+
+describe('怯み(SPEC 6.2: パリィ成功で敵怯み+反撃確定)', () => {
+  it('怯み中は行動が止まり、時間が明けると再開する(斬られ判定は生きる)', () => {
+    const e = new Enemy('ashigaru', 800, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    e.stun(1.0);
+    expect(e.isStunned).toBe(true);
+    expect(e.hitbox()).not.toBeNull(); // 反撃で斬れる
+    const x0 = e.x;
+    advance(e, 0.5, ctx({ playerX: 200 }));
+    expect(e.x).toBe(x0); // 動かない
+    advance(e, 0.6, ctx({ playerX: 200 }));
+    expect(e.isStunned).toBe(false);
+    advance(e, 0.3, ctx({ playerX: 200 }));
+    expect(e.x).toBeLessThan(x0); // 再開して接近
+  });
+
+  it('竹槍兵の突きは怯みで中断され、槍判定が消える', () => {
+    const e = new Enemy('yari', 410, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    advance(e, 0.55 + 0.55); // 突きへ
+    expect(e.yariAction).toBe('thrust');
+    expect(e.spearHitbox()).not.toBeNull();
+    e.stun(1.0);
+    expect(e.spearHitbox()).toBeNull(); // 突きが中断される
+    expect(e.yariAction).toBe('cooldown');
+  });
+});

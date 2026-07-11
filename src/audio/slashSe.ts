@@ -113,3 +113,46 @@ export function playSlashSe(stage: 1 | 2 | 3, t: Tuning): void {
 
   playBodyLayer(ac, now, p, t);
 }
+
+/**
+ * パリィの弾き音(SPEC 8: 短いアタックの弾き音)。
+ * 高音の芯2音(「キン」)+高域ノイズの弾け。斬撃より短く鋭く。
+ */
+export function playParrySe(t: Tuning): void {
+  const ac = ensureContext();
+  if (!ac || t.seVolume <= 0) return;
+  const now = ac.currentTime;
+  const dur = 0.16;
+
+  // ① 高音の芯(基音+上の倍音でわずかに金属感)
+  for (const [freq, amp] of [
+    [1980, 1.0],
+    [3120, 0.45],
+  ] as const) {
+    const osc = ac.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.92, now + dur); // わずかに沈む余韻
+    const g = ac.createGain();
+    const peak = Math.max(0.0001, t.seVolume * 0.7 * amp);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(peak, now + 0.004); // 斬撃より速いアタック
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(g).connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  // ② 高域ノイズの弾け(ごく短く)
+  const src = ac.createBufferSource();
+  src.buffer = ensureNoise(ac);
+  const filter = ac.createBiquadFilter();
+  filter.type = 'highpass';
+  filter.frequency.value = 2400;
+  const g2 = ac.createGain();
+  g2.gain.setValueAtTime(Math.max(0.0001, t.seVolume * 0.5), now);
+  g2.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+  src.connect(filter).connect(g2).connect(ac.destination);
+  src.start(now, Math.random() * 0.5, 0.08);
+  src.stop(now + 0.09);
+}

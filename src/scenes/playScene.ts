@@ -3,7 +3,7 @@
 // 画面はworld(カメラで動く世界)とscreen固定UI(枠・溜めゲージ・クリア表示)の2層。
 import { Assets, Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { Renderer, Texture } from 'pixi.js';
-import { playSlashSe } from '../audio/slashSe';
+import { playParrySe, playSlashSe } from '../audio/slashSe';
 import { aabbOverlap } from '../core/aabb';
 import { Camera } from '../core/camera';
 import {
@@ -62,6 +62,10 @@ const CROW_TRAIL_INTERVAL = 0.12; // 飛行軌跡の飛沫間隔(SPEC 5.7)
 
 // 撃破時の飛沫量スケール(敵の強さに応じて派手に)。新しい敵はここに追加する
 const DEATH_SPLATTER_SCALE: Record<EnemyKind, number> = { ashigaru: 1.2, crow: 0.8, yari: 1.2 };
+
+// パリィ(SPEC 6.2/6.3)。受付・硬直はFSM側の定数、ここは演出と怯み
+const PARRY_ENEMY_STUN_SEC = 1.0; // 成功で敵怯み(反撃確定)
+const PARRY_BURST_SEC = 0.28; // 放射バーストの寿命
 
 // 死亡→残機消費→チェックポイント復活。残機切れは書き損じ→ステージ最初から(SPEC 6.5)
 const RESPAWN_DELAY = 1.6; // 死亡演出を見せてから復活(または書き損じ開始)までの秒数
@@ -198,6 +202,7 @@ export class PlayScene implements Scene {
   private readonly chargeGauge = new ChargeGauge();
   private lives = LIVES_MAX; // 残機(SPEC 6.5)。純ロジックは core/lives.ts
   private pendingMiswrite = false; // 残機切れ死亡→書き損じ演出待ち
+  private readonly parryBursts: Array<{ g: Graphics; t: number }> = []; // パリィ成功の放射
   private readonly hpHud = new HpSeiHud(); // HP「正」HUD(SPEC 7)
   private readonly livesHud = new InkLivesHud(); // 墨玉HUD(SPEC 7)
   private readonly miswrite = new MiswriteView(); // 書き損じ演出(画面固定)
@@ -320,6 +325,7 @@ export class PlayScene implements Scene {
         slashPressed: raw.slashPressed,
         slashHeld: raw.slashHeld,
         dodgePressed: raw.dodgePressed,
+        parryPressed: raw.parryPressed,
         moveX: raw.moveX,
         onGround: this.player.onGround,
       },
@@ -382,6 +388,7 @@ export class PlayScene implements Scene {
       slashPressed: raw.slashPressed,
       slashHeld: raw.slashHeld,
       dodgePressed: false, // 回避はFSM側で処理済み(物理層は使わない)
+      parryPressed: false, // パリィも同様にFSM側で処理済み
     };
 
     const fallSpeed = this.player.vy; // 着地判定用に更新前の落下速度を控える
@@ -551,6 +558,19 @@ export class PlayScene implements Scene {
     this.playerSprite.sync(dt, this.player, this.fsm);
     for (const [, view] of this.enemyViews) view.sync();
     this.splatterView.draw(this.splatter.particles);
+    // パリィ成功バースト: 広がりながら薄れて消える
+    for (let i = this.parryBursts.length - 1; i >= 0; i--) {
+      const b = this.parryBursts[i];
+      b.t += dt;
+      const p = b.t / PARRY_BURST_SEC;
+      if (p >= 1) {
+        b.g.destroy();
+        this.parryBursts.splice(i, 1);
+        continue;
+      }
+      b.g.scale.set(0.6 + 0.55 * (1 - (1 - p) ** 3));
+      b.g.alpha = 1 - p;
+    }
     this.hpHud.sync(dt); // 「正」の朱の弾け・書き直しアニメ
     this.livesHud.sync(dt); // 墨玉の雫アニメ
     this.miswrite.update(dt); // 書き損じ演出(非再生時は何もしない)
@@ -561,6 +581,8 @@ export class PlayScene implements Scene {
     this.stage.removeChild(this.container);
     for (const fx of this.slashEffects) fx.sprite.destroy();
     this.slashEffects.length = 0;
+    for (const b of this.parryBursts) b.g.destroy();
+    this.parryBursts.length = 0;
     for (const [, view] of this.enemyViews) view.destroy();
     this.enemyViews.clear();
     for (const s of this.groundStrokes) s.destroy();
@@ -665,11 +687,17 @@ export class PlayScene implements Scene {
         h: this.player.height,
       };
       for (const e of this.enemies) {
+        if (e.isStunned) continue; // 怯み中の敵は攻撃していない(パリィの反撃確定を保証)
         const hb = e.hitbox();
         const spear = e.spearHitbox(); // 竹槍兵の突き(SPEC 6.4)。本体とは別判定
         const touched =
           (hb !== null && aabbOverlap(pRect, hb)) || (spear !== null && aabbOverlap(pRect, spear));
         if (!touched) continue;
+        // パリィ受付中の接触は被弾ではなく「弾き」(SPEC 6.2: 成功で敵怯み+反撃確定)
+        if (this.fsm.isParryActive) {
+          this.onParrySuccess(e);
+          break;
+        }
         const result = this.fsm.applyHit(tuning);
         if (result !== 'ignored') {
           // 被弾の飛沫(後方へ弾ける)
@@ -688,6 +716,45 @@ export class PlayScene implements Scene {
         }
       }
     }
+  }
+
+  /** パリィ成立: 敵怯み1.0s+ヒットストップ80ms+放射バースト+弾きSE(SPEC 5.6/6.2) */
+  private onParrySuccess(e: Enemy): void {
+    this.fsm.parrySucceed();
+    e.stun(PARRY_ENEMY_STUN_SEC);
+    this.hitstopTimer = tuning.hitstopParryMs / 1000;
+    this.spawnParryBurst((this.playerCenterX() + e.x) / 2, this.player.y + 30);
+    playParrySe(tuning);
+  }
+
+  /**
+   * パリィ成功の放射バースト(SPEC 5.6: 核+針状の放射+外周の飛沫の3層)。
+   * 密度は控えめにして、弾いた敵が見えることを最優先する(反撃チャンスのため)
+   */
+  private spawnParryBurst(x: number, y: number): void {
+    const g = new Graphics();
+    const rays = Math.max(1, Math.round(tuning.parryRayCount));
+    g.circle(0, 0, 7).fill({ color: COLOR_SUMI_DARK, alpha: 0.95 }); // 核(濃い墨溜まり)
+    for (let i = 0; i < rays; i++) {
+      const ang = (i / rays) * Math.PI * 2 + 0.3;
+      const len = 26 + (i % 3) * 9; // 針状の放射(長さに揺らぎ)
+      g.moveTo(Math.cos(ang) * 8, Math.sin(ang) * 8)
+        .lineTo(Math.cos(ang) * len, Math.sin(ang) * len)
+        .stroke({ color: COLOR_SUMI_DARK, width: 2.4, alpha: 0.9 });
+    }
+    g.position.set(x, y);
+    this.world.addChild(g);
+    this.parryBursts.push({ g, t: 0 });
+    // 外周の飛沫
+    this.splatter.emit({
+      x,
+      y,
+      dirX: 0,
+      dirY: -0.3,
+      speed: tuning.splatterSpeed * 0.9,
+      count: 10,
+      spread: 6,
+    });
   }
 
   /** 死亡による残機消費(SPEC 6.5)。墨玉が一滴垂れ、残機切れなら書き損じ待ちにする */

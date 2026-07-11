@@ -1,6 +1,5 @@
 // プレイヤーの状態機械(SPEC 6.3)。純ロジック — Pixiに依存しない。
-// Phase 1の範囲: 待機/移動/空中/斬撃1〜3/被弾/死亡。
-// 回避・パリィ・溜め・一閃はPhase 2/3で追加する(入力自体がまだ存在しない)。
+// 待機/移動/空中/斬撃1〜3/回避/溜め/一閃/パリィ/被弾/死亡(Phase 3で全状態が揃った)。
 // 遷移表(SPEC 6.3)の各行は tests/playerFsm.test.ts のケースに対応する。
 import type { Rect } from '../core/aabb';
 import type { Tuning } from '../core/tuning';
@@ -15,6 +14,9 @@ export type PlayerState =
   | 'dodge'
   | 'charge'
   | 'issen'
+  | 'parry'
+  | 'parrySuccess'
+  | 'parryFail'
   | 'hurt'
   | 'dead';
 
@@ -24,6 +26,7 @@ export interface FsmInput {
   slashPressed: boolean;
   slashHeld: boolean;
   dodgePressed: boolean;
+  parryPressed: boolean;
   moveX: -1 | 0 | 1;
   onGround: boolean;
 }
@@ -35,6 +38,8 @@ export interface FsmEvents {
   dodgeStarted: boolean;
   /** このフレームで一閃が発動した(巨大軌跡・画面振動・SE用) */
   issenStarted: boolean;
+  /** このフレームでパリィの構えに入った(ポーズ・SE用) */
+  parryStarted: boolean;
 }
 
 // 一閃(SPEC 6.2: 貫通・多段ヒット / 5.6: 画面横断)。前方に長い帯状の判定
@@ -43,6 +48,12 @@ const ISSEN_ACTIVE_FROM_SEC = 0.05; // 発動直後のわずかな溜めの後�
 
 // 遷移表(SPEC 6.3): 回避→斬撃は「終わり際0.1sから」
 const DODGE_ATTACK_WINDOW = 0.1;
+
+// パリィ(SPEC 6.2/6.3で確定値。6.1の調整対象ではないため定数)
+const PARRY_WINDOW = 0.15; // 受付時間。この間に敵の攻撃を受けると成功
+const PARRY_FAIL_STUN = 0.4; // 空振りの硬直(リスク)
+const PARRY_SUCCESS_DURATION = 0.35; // 成功の構えの長さ(以内に反撃派生できる)
+const PARRY_SUCCESS_INVULN = 0.4; // 成功直後の無敵(密着した敵の接触で即被弾しないため)
 
 export type HitResult = 'ignored' | 'hurt' | 'dead';
 
@@ -92,6 +103,23 @@ export class PlayerFsm {
     return this.state === 'charge' ? this.stateTime : 0;
   }
 
+  /** パリィ受付中か(playSceneが敵の攻撃との接触時に参照する) */
+  get isParryActive(): boolean {
+    return this.state === 'parry';
+  }
+
+  /**
+   * パリィ成立(受付中に敵の攻撃を弾いた瞬間、playSceneが呼ぶ)。
+   * 反撃確定の構えへ移り、密着した敵の接触で即被弾しないよう短い無敵を得る。
+   */
+  parrySucceed(): void {
+    if (this.state !== 'parry') return;
+    this.state = 'parrySuccess';
+    this.stateTime = 0;
+    this.invulnTimer = Math.max(this.invulnTimer, PARRY_SUCCESS_INVULN);
+    this.invulnIsDodge = true; // 防御由来の無敵(被弾の点滅ではなく半透明表示)
+  }
+
   private isSlashing(): boolean {
     return this.state === 'slash1' || this.state === 'slash2' || this.state === 'slash3';
   }
@@ -102,14 +130,22 @@ export class PlayerFsm {
     return (
       this.state === 'dodge' ||
       this.state === 'issen' ||
+      this.state === 'parry' ||
+      this.state === 'parrySuccess' ||
+      this.state === 'parryFail' ||
       this.state === 'hurt' ||
       this.state === 'dead'
     );
   }
 
-  /** 遷移表: 斬撃1〜3・回避・溜め・一閃・被弾・死亡からジャンプへは遷移できない */
+  /** 遷移表: ジャンプ可は待機/移動/空中とパリィ成功(SPEC 6.3: パリィ成功→ジャンプ✅)のみ */
   blocksJump(): boolean {
-    return this.state !== 'idle' && this.state !== 'run' && this.state !== 'air';
+    return (
+      this.state !== 'idle' &&
+      this.state !== 'run' &&
+      this.state !== 'air' &&
+      this.state !== 'parrySuccess'
+    );
   }
 
   /**
@@ -117,7 +153,12 @@ export class PlayerFsm {
    * 物理(Player)の更新前に呼び、blocksMovement/blocksJump で入力を絞る。
    */
   update(dt: number, input: FsmInput, t: Tuning): FsmEvents {
-    const events: FsmEvents = { slashStarted: 0, dodgeStarted: false, issenStarted: false };
+    const events: FsmEvents = {
+      slashStarted: 0,
+      dodgeStarted: false,
+      issenStarted: false,
+      parryStarted: false,
+    };
     this.stateTime += dt;
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     if (input.onGround) this.airSlashUsed = false;
@@ -131,9 +172,13 @@ export class PlayerFsm {
       case 'idle':
       case 'run':
       case 'air': {
-        // 回避は高優先(SPEC 6.3)。ただし空中回避はPhase 3で検討(空中❌)
+        // 回避・パリィは高優先(SPEC 6.3)。どちらも空中❌
         if (input.dodgePressed && input.onGround) {
           this.startDodge(t, events);
+          break;
+        }
+        if (input.parryPressed && input.onGround) {
+          this.startParry(events);
           break;
         }
         if (input.slashPressed && this.tryStartSlash(input.onGround, events)) break;
@@ -143,9 +188,13 @@ export class PlayerFsm {
       }
       case 'slash1':
       case 'slash2': {
-        // 遷移表: 斬撃1・2は回避でキャンセルできる(空中斬撃は不可)
+        // 遷移表: 斬撃1・2は回避/パリィでキャンセルできる(空中斬撃は不可)
         if (input.dodgePressed && !this.airSlash && input.onGround) {
           this.startDodge(t, events);
+          break;
+        }
+        if (input.parryPressed && !this.airSlash && input.onGround) {
+          this.startParry(events);
           break;
         }
         // 次段の先行入力(遷移表: 斬撃1→斬撃2、斬撃2→斬撃3 ✅)。空中は1段のみ
@@ -205,12 +254,49 @@ export class PlayerFsm {
         if (this.stateTime >= t.dodgeDuration) this.toNeutral(input);
         break;
       }
+      case 'parry': {
+        // 受付0.15s(SPEC 6.2)。この間に敵の攻撃が触れれば playScene が parrySucceed を呼ぶ。
+        // 何も弾けなければ空振り=硬直(リスク)
+        if (this.stateTime >= PARRY_WINDOW) {
+          this.state = 'parryFail';
+          this.stateTime = 0;
+        }
+        break;
+      }
+      case 'parrySuccess': {
+        // 遷移表: パリィ成功→斬撃(反撃派生)✅・回避✅・ジャンプ✅(ジャンプはblocksJump側)
+        if (input.slashPressed) {
+          this.airSlash = false;
+          this.startSlash(1, events);
+          break;
+        }
+        if (input.dodgePressed && input.onGround) {
+          this.startDodge(t, events);
+          break;
+        }
+        if (this.stateTime >= PARRY_SUCCESS_DURATION) this.toNeutral(input);
+        break;
+      }
+      case 'parryFail': {
+        // 遷移表: パリィ失敗は硬直0.4s、全て❌
+        if (this.stateTime >= PARRY_FAIL_STUN) this.toNeutral(input);
+        break;
+      }
       case 'hurt': {
         if (this.stateTime >= t.hurtStun) this.toNeutral(input);
         break;
       }
     }
     return events;
+  }
+
+  /** パリィの構え(SPEC 6.2: 受付0.15s)。成功判定はplayScene側の接触チェックが担う */
+  private startParry(events: FsmEvents): void {
+    this.state = 'parry';
+    this.stateTime = 0;
+    this.slashBuffered = false;
+    this.airSlash = false;
+    events.parryStarted = true;
   }
 
   /** 回避開始(SPEC 6.2: 前方ステップ+無敵)。移動は描画層がfacing方向に適用する */

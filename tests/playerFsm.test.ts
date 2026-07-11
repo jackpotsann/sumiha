@@ -17,6 +17,7 @@ function input(over: Partial<FsmInput> = {}): FsmInput {
     slashPressed: false,
     slashHeld: false,
     dodgePressed: false,
+    parryPressed: false,
     moveX: 0,
     onGround: true,
     ...over,
@@ -461,5 +462,93 @@ describe('kill(落下死: Phase 2 Step C)', () => {
     fsm.reset();
     expect(fsm.state).toBe('idle');
     expect(fsm.hp).toBe(MAX_HP);
+  });
+});
+
+describe('遷移表: パリィ(SPEC 6.2/6.3、Phase 3)', () => {
+  it('待機からKで構えに入る(受付中は移動・ジャンプ不可)', () => {
+    const fsm = new PlayerFsm();
+    const t = makeTuning();
+    const ev = fsm.update(FIXED_DT, input({ parryPressed: true }), t);
+    expect(fsm.state).toBe('parry');
+    expect(ev.parryStarted).toBe(true);
+    expect(fsm.isParryActive).toBe(true);
+    expect(fsm.blocksMovement()).toBe(true);
+    expect(fsm.blocksJump()).toBe(true);
+  });
+
+  it('空中では出せない(遷移表: 空中→パリィ❌)', () => {
+    const fsm = new PlayerFsm();
+    const t = makeTuning();
+    fsm.update(FIXED_DT, input({ parryPressed: true, onGround: false }), t);
+    expect(fsm.state).toBe('air');
+  });
+
+  it('空振りすると硬直0.4s(全て❌)→待機へ戻る', () => {
+    const fsm = new PlayerFsm();
+    const t = makeTuning();
+    fsm.update(FIXED_DT, input({ parryPressed: true }), t);
+    advance(fsm, t, 0.16); // 受付0.15sが明ける
+    expect(fsm.state).toBe('parryFail');
+    // 硬直中は斬撃・回避・パリィのどれも受け付けない
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(fsm.state).toBe('parryFail');
+    fsm.update(FIXED_DT, input({ dodgePressed: true }), t);
+    expect(fsm.state).toBe('parryFail');
+    advance(fsm, t, 0.4 + FIXED_DT);
+    expect(fsm.state).toBe('idle');
+  });
+
+  it('受付中に弾くと成功: 無敵を得て、被弾しない', () => {
+    const fsm = new PlayerFsm();
+    const t = makeTuning();
+    fsm.update(FIXED_DT, input({ parryPressed: true }), t);
+    fsm.parrySucceed();
+    expect(fsm.state).toBe('parrySuccess');
+    expect(fsm.applyHit(t)).toBe('ignored'); // 成功直後の無敵
+    expect(fsm.hp).toBe(MAX_HP);
+  });
+
+  it('パリィ成功→斬撃(反撃派生)✅・ジャンプ✅、時間切れで待機へ', () => {
+    const fsm = new PlayerFsm();
+    const t = makeTuning();
+    fsm.update(FIXED_DT, input({ parryPressed: true }), t);
+    fsm.parrySucceed();
+    expect(fsm.blocksJump()).toBe(false); // 遷移表: パリィ成功→ジャンプ✅
+    const ev = fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(fsm.state).toBe('slash1');
+    expect(ev.slashStarted).toBe(1);
+
+    const fsm2 = new PlayerFsm();
+    fsm2.update(FIXED_DT, input({ parryPressed: true }), t);
+    fsm2.parrySucceed();
+    advance(fsm2, t, 0.36); // 構え0.35sが明ける
+    expect(fsm2.state).toBe('idle');
+  });
+
+  it('斬撃1・2はパリィでキャンセルできるが、斬撃3(払い)は振り切る', () => {
+    const fsm = new PlayerFsm();
+    const t = makeTuning();
+    fsm.update(FIXED_DT, input({ slashPressed: true }), t);
+    expect(fsm.state).toBe('slash1');
+    fsm.update(FIXED_DT, input({ parryPressed: true }), t);
+    expect(fsm.state).toBe('parry');
+
+    const fsm2 = new PlayerFsm();
+    fsm2.update(FIXED_DT, input({ slashPressed: true }), t);
+    advance(fsm2, t, t.slash1Duration + FIXED_DT, { slashPressed: true }); // 2段へ
+    advance(fsm2, t, t.slash2Duration, { slashPressed: true }); // 3段へ
+    expect(fsm2.state).toBe('slash3');
+    fsm2.update(FIXED_DT, input({ parryPressed: true }), t);
+    expect(fsm2.state).toBe('slash3'); // 払いは振り切る
+  });
+
+  it('受付が明けた後の被弾は通常どおり通る(失敗のリスク)', () => {
+    const fsm = new PlayerFsm();
+    const t = makeTuning();
+    fsm.update(FIXED_DT, input({ parryPressed: true }), t);
+    advance(fsm, t, 0.16);
+    expect(fsm.state).toBe('parryFail');
+    expect(fsm.applyHit(t)).toBe('hurt'); // 硬直中は無敵ではない
   });
 });

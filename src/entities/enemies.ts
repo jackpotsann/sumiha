@@ -76,6 +76,7 @@ export class Enemy {
   private actionTime = 0;
   private yariState: YariAction = 'keep';
   private keepTime = 0; // 間合いを保っている時間(溜まると突きへ)
+  private stunTimer = 0; // 怯み(パリィ成功で付与)。正の間は行動しない
   /** 竹槍兵が今フレーム歩いたか(描画のポーズ切り替え用) */
   isStepping = false;
 
@@ -108,6 +109,12 @@ export class Enemy {
         if (this.stateTime >= SPAWN_DURATION) this.setState('active');
         break;
       case 'active':
+        // 怯み中(SPEC 6.2: パリィ成功で怯み+反撃確定)は行動が止まる。
+        // stateはactiveのままなので斬られ判定(hitbox)は生きる=反撃できる
+        if (this.stunTimer > 0) {
+          this.stunTimer = Math.max(0, this.stunTimer - dt);
+          break;
+        }
         if (this.kind === 'ashigaru') this.updateAshigaru(dt, ctx);
         else if (this.kind === 'yari') this.updateYari(dt, ctx);
         else this.updateCrow(dt, ctx);
@@ -157,6 +164,22 @@ export class Enemy {
   hitbox(): Rect | null {
     if (this.state !== 'active') return null;
     return { x: this.x - this.w / 2, y: this.y - this.h, w: this.w, h: this.h };
+  }
+
+  /** 怯み中か(接触ダメージの無効化・描画ののけぞり表現用) */
+  get isStunned(): boolean {
+    return this.stunTimer > 0;
+  }
+
+  /**
+   * 怯み(SPEC 6.2: パリィ成功で敵怯み+反撃確定)。行動が止まり、
+   * 竹槍兵の突き・墨足軽の斬りかかりは中断される(攻撃判定も消える)。
+   */
+  stun(seconds: number): void {
+    if (this.state !== 'active') return;
+    this.stunTimer = Math.max(this.stunTimer, seconds);
+    if (this.kind === 'yari' && this.yariState === 'thrust') this.setYariState('cooldown');
+    if (this.kind === 'ashigaru' && this.action === 'slash') this.setAction('cooldown');
   }
 
   /** 斬られた。死んだら true(撃破演出へ) */
