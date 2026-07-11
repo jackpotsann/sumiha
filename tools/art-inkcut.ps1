@@ -301,6 +301,15 @@ New-Item -ItemType Directory -Force $ui | Out-Null
 
 # クリア演出の書「制圧」(D-9、2026-07-11。文言は後で差し替わる可能性あり)
 [InkCut]::Process("$raw\ui-clear-seiatsu-01.png", "$ui\clear-word.png", 0.0, 1.0)
+# タイトル題字(D-13)・落款(D-14)。生成が届いたら自動処理(未着はスキップ)。
+# 落款は keepColor で朱を残す(墨の濃さ→アルファ変換により印影らしい抜けが出る)
+if (Test-Path "$raw\ui-title-word-01.png") {
+  [InkCut]::Process("$raw\ui-title-word-01.png", "$ui\title-word.png", 0.0, 1.0)
+}
+if (Test-Path "$raw\ui-rakkan-01.png") {
+  [InkCut]::Process("$raw\ui-rakkan-01.png", "$ui\rakkan.png", 0.0, 1.0, 0.0, 1.0, $true, $true)
+}
+
 # クリア演出の下線の一筆(D-9b、採用4種をランダム表示)。
 # 不採用(原本のみ保存): -05-wave(うねりが大きく下線枠に収まらない)/ -06-splash(同)
 [InkCut]::Process("$raw\ui-clear-stroke-01.png", "$ui\clear-stroke-0.png", 0.0, 1.0)

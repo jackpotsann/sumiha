@@ -38,7 +38,7 @@ import {
   standingPlatformIndex,
 } from '../stages/stageData';
 import type { StageData, StagePlatform } from '../stages/stageData';
-import { nextStageIndex, STAGE_JSONS, stageRequest } from '../stages/stageList';
+import { STAGE_JSONS, stageRequest } from '../stages/stageList';
 import { TerrainView } from '../stages/terrainView';
 import { ChargeGauge } from '../ui/chargeGauge';
 import { HpSeiHud } from '../ui/hpSei';
@@ -238,7 +238,7 @@ export class PlayScene implements Scene {
     private readonly input: InputSource,
     renderer: Renderer,
     private readonly stageIndex = 0,
-    private readonly changeStage: (next: number) => void = () => {},
+    private readonly changeStage: (next: number | 'ending') => void = () => {},
   ) {
     // ステージJSONは信用せず起動時に検証(不正ならここで明示エラー)
     this.stageData = parseStage(STAGE_JSONS[this.stageIndex]);
@@ -998,8 +998,9 @@ export class PlayScene implements Scene {
     if (this.clearTimer <= 0) {
       this.destroyClearOverlay();
       this.cleared = false;
-      // クリアで次のステージへ(v1.3.7)。シーンごと作り直すので残機・チェックポイントも初期化される
-      this.changeStage(nextStageIndex(this.stageIndex));
+      // クリアで次のステージへ。最終ステージならエンディング(完+落款)へ(SPEC 10)
+      const isLast = this.stageIndex >= STAGE_JSONS.length - 1;
+      this.changeStage(isLast ? 'ending' : this.stageIndex + 1);
     }
   }
 
