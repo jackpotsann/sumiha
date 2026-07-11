@@ -36,14 +36,14 @@ export type YariAction = 'keep' | 'windup' | 'thrust' | 'cooldown';
 // 濃墨鬼(SPEC 6.4: 濃い墨塊。遅いが高HP、範囲薙ぎ払い。一閃が有効。S3〜)
 // のっそり近づき、大きく振りかぶってから前方を薙ぎ払う。行動は墨足軽と同じ型
 // (walk/raise/slash/cooldown)を使い、数値と「その場で振る」点だけ異なる
-const ONI = { hp: 8, speed: 40, w: 92, h: 128 };
+const ONI = { hp: 8, speed: 40, w: 100, h: 148 }; // 見た目185pxに合わせた判定(主人公より大)
 const ONI_ATTACK = {
   range: 150, // この間合いで振りかぶりに入る
   windup: 0.6, // 予備動作(大きく見える=よけ時間)
   sweep: 0.25, // 薙ぎ払いの振り抜き(attackHitboxが生きる)
   cooldown: 1.4, // 大きな隙(反撃チャンス)
   reach: 165, // 薙ぎ判定の前方リーチ
-  height: 120, // 薙ぎ判定の高さ(地面から)
+  height: 135, // 薙ぎ判定の高さ(地面から。体格アップに追随)
 };
 
 // 飛墨(SPEC 6.4: 波状飛行、急降下攻撃)

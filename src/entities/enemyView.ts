@@ -13,7 +13,8 @@ const PUDDLE_END = 0.4;
 const DROP_START_HEIGHT = 90;
 
 // 種類ごとの見た目の大きさ(論理px)。敵の強さ・格に応じてここで差を付ける
-const VISUAL_HEIGHT: Record<EnemyKind, number> = { ashigaru: 95, crow: 64, yari: 102, oni: 152 };
+// 濃墨鬼は主人公(150px)より一回り大きく(達也さん指定 2026-07-11)
+const VISUAL_HEIGHT: Record<EnemyKind, number> = { ashigaru: 95, crow: 64, yari: 102, oni: 185 };
 // 元画像の向き(-1=左向き, 1=右向き)。シートごとに揺れるため種類単位で補正
 const BASE_FACING: Record<EnemyKind, -1 | 1> = { ashigaru: -1, crow: 1, yari: 1, oni: -1 };
 // スケールの基準ポーズ(ポーズごとに画像高さが違うため、種類ごとに固定の基準で正規化)
