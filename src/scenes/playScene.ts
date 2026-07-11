@@ -258,7 +258,7 @@ export class PlayScene implements Scene {
   private clearStrokeSprite: Sprite | null = null; // 画像版の一筆(マスク掃引で書かれる)
   private clearStrokeMask: Graphics | null = null;
   private clearFx: Graphics | null = null; // 一筆の書き終わりの飛沫
-  private groundStrokes: BrushStrokeView[] = [];
+  private groundStrokes: Array<{ idx: number; view: BrushStrokeView }> = [];
   private groundScratchiness = -1; // スライダー変更検知用
   private wasOnGround = false;
 
@@ -304,7 +304,7 @@ export class PlayScene implements Scene {
       this.splatterView.view,
       this.hitboxOverlay,
     );
-    this.buildBells();
+    void this.buildBells();
     // パララックス背景はworldより奥(カメラより遅く動くのでworldの外に置く)
     this.container.addChild(this.parallax.view, this.world);
     // 墨の雨は世界の手前・HUDの奥(画面全体に降らせる)
@@ -558,6 +558,10 @@ export class PlayScene implements Scene {
           // 判定を画面外へ逃がして無効化(インデックスを保つため要素は残す)
           platformsNow[i] = { ...platformsNow[i], y: 100000 };
         }
+        // 上面の筆致ストロークも一緒に消す(達也さん指摘 2026-07-12「黒いものが残る」)
+        for (const gs of this.groundStrokes) {
+          if (gs.idx === i) gs.view.view.visible = phase !== 'gone';
+        }
         const shake = this.crumble?.shakeOf(i) ?? 0;
         return {
           index: i,
@@ -776,7 +780,7 @@ export class PlayScene implements Scene {
     this.parryBursts.length = 0;
     for (const [, view] of this.enemyViews) view.destroy();
     this.enemyViews.clear();
-    for (const s of this.groundStrokes) s.destroy();
+    for (const s of this.groundStrokes) s.view.destroy();
     this.groundStrokes = [];
     this.destroyClearOverlay();
     this.playerSprite.destroy();
@@ -1094,23 +1098,38 @@ export class PlayScene implements Scene {
   }
 
   /** 道中の小鐘(SPEC 6.5 v1.5.3)を組み立てる。
-   * 見た目は仮表示(コード描画)— D-23のGemini生成が届いたら差し替える */
-  private buildBells(): void {
+   * Gemini生成(D-23、bell.png)があればそれを使い、無い間は仮表示(コード描画) */
+  private async buildBells(): Promise<void> {
     const bellProps = this.stageData.props.filter((p) => p.type === 'bell');
     if (bellProps.length === 0) return;
+    const base = import.meta.env.BASE_URL;
+    let bellTex: Texture | null = null;
+    try {
+      bellTex = await Assets.load<Texture>(`${base}art/stage/bell.png`);
+    } catch {
+      // 未生成は想定内(仮表示で動く)
+    }
     this.bellFx = new Graphics();
     this.world.addChild(this.bellFx);
     for (const p of bellProps) {
       const gy = groundYAt(this.stageData, p.x);
-      const g = new Graphics();
-      // 仮表示: 木組み+釣り鐘のシルエット
-      g.moveTo(-36, 0).lineTo(-27, -BELL_FRAME_H).stroke({ color: COLOR_SUMI_DARK, width: 6, alpha: 0.85 });
-      g.moveTo(36, 0).lineTo(27, -BELL_FRAME_H).stroke({ color: COLOR_SUMI_DARK, width: 6, alpha: 0.85 });
-      g.rect(-42, -BELL_FRAME_H - 8, 84, 9).fill({ color: COLOR_SUMI_DARK, alpha: 0.85 });
-      g.ellipse(0, -BELL_FRAME_H + 34, 17, 24).fill({ color: COLOR_SUMI_DARK, alpha: 0.92 });
-      g.rect(-19, -BELL_FRAME_H + 54, 38, 6).fill({ color: COLOR_SUMI_DARK, alpha: 0.92 });
-      g.position.set(p.x, gy);
-      this.enemyLayer.addChildAt(g, 0); // 敵より奥・地形より手前
+      if (bellTex) {
+        const s = new Sprite(bellTex);
+        s.anchor.set(0.5, 1);
+        s.scale.set((BELL_FRAME_H + 34) / bellTex.height);
+        s.position.set(p.x, gy + 6);
+        this.enemyLayer.addChildAt(s, 0); // 敵より奥・地形より手前
+      } else {
+        const g = new Graphics();
+        // 仮表示: 木組み+釣り鐘のシルエット
+        g.moveTo(-36, 0).lineTo(-27, -BELL_FRAME_H).stroke({ color: COLOR_SUMI_DARK, width: 6, alpha: 0.85 });
+        g.moveTo(36, 0).lineTo(27, -BELL_FRAME_H).stroke({ color: COLOR_SUMI_DARK, width: 6, alpha: 0.85 });
+        g.rect(-42, -BELL_FRAME_H - 8, 84, 9).fill({ color: COLOR_SUMI_DARK, alpha: 0.85 });
+        g.ellipse(0, -BELL_FRAME_H + 34, 17, 24).fill({ color: COLOR_SUMI_DARK, alpha: 0.92 });
+        g.rect(-19, -BELL_FRAME_H + 54, 38, 6).fill({ color: COLOR_SUMI_DARK, alpha: 0.92 });
+        g.position.set(p.x, gy);
+        this.enemyLayer.addChildAt(g, 0);
+      }
       this.bells.push({
         x: p.x,
         y: gy - BELL_FRAME_H + 34,
@@ -1480,7 +1499,7 @@ export class PlayScene implements Scene {
   /** 全足場の上面に一筆の払いを描く(筆致の実地確認を兼ねる)。かすれ率変更で作り直す */
   private rebuildPlatformStrokes(): void {
     this.groundScratchiness = tuning.strokeScratchiness;
-    for (const s of this.groundStrokes) s.destroy();
+    for (const s of this.groundStrokes) s.view.destroy();
     this.groundStrokes = [];
 
     for (let idx = 0; idx < this.stageData.platforms.length; idx++) {
@@ -1505,7 +1524,7 @@ export class PlayScene implements Scene {
         samples: Math.round(clamp((x1 - x0) / 13, 32, 512)),
       });
       const view = new BrushStrokeView(geo);
-      this.groundStrokes.push(view);
+      this.groundStrokes.push({ idx, view });
       this.strokeLayer.addChild(view.view);
     }
   }

@@ -102,12 +102,12 @@ export class TerrainView {
   private readonly imageLayer = new Container();
   private readonly lanternLayer = new Container();
   private readonly lanterns: LanternNode[] = [];
-  private readonly movingFloats: Array<{ sprite: Sprite; base: StagePlatform }> = [];
+  private readonly movingFloats: Array<{ sprite: Container; base: StagePlatform }> = [];
   private t = 0; // 動く足場の位相(playSceneのstageTimeと同じ刻みで進む)
   private destroyed = false;
 
   // 崩れる足場のビュー同期用(stage.platformsのインデックス→スプライト)
-  private readonly floatSprites = new Map<number, { sprite: Sprite; baseX: number }>();
+  private readonly floatSprites = new Map<number, { sprite: Container; baseX: number }>();
 
   constructor(private readonly stage: StageData) {
     this.buildLanterns();
@@ -204,17 +204,29 @@ export class TerrainView {
         const s = new Sprite(tex);
         s.anchor.set(0.5, 0);
         s.width = p.w * FLOAT_WIDTH_OVERHANG;
+        let node: Container = s;
         if (isWall) {
-          // 塀: 胴を地面まで描いて接地させる(乗る判定は上面のみで不変)
-          s.height = groundYAt(this.stage, p.x + p.w / 2) + WALL_GROUND_SINK - (p.y - 4);
+          // 塀: 胴を地面まで描いて接地させる(乗る判定は上面のみで不変)。
+          // 胴の薄墨は透過するので、和紙色の不透明な下地を敷いて背景の透けを防ぐ
+          // (達也さん指摘 2026-07-12「瓦でないところが透けて不自然」)
+          const bodyH = groundYAt(this.stage, p.x + p.w / 2) + WALL_GROUND_SINK - (p.y - 4);
+          s.height = bodyH;
+          const group = new Container();
+          const backW = p.w * FLOAT_WIDTH_OVERHANG * 0.9;
+          const back = new Graphics()
+            .rect(-backW / 2, 10, backW, bodyH - 10)
+            .fill({ color: COLOR_WASHI });
+          s.position.set(0, 0);
+          group.addChild(back, s);
+          node = group;
         } else {
           s.height = p.h * FLOAT_HEIGHT_RATIO;
         }
         if (decoFlipX(p.x)) s.scale.x = -s.scale.x; // 左右反転もランダムで反復感を消す
-        s.position.set(p.x + p.w / 2, p.y - 4);
-        this.imageLayer.addChild(s);
-        this.floatSprites.set(pi, { sprite: s, baseX: p.x + p.w / 2 });
-        if (p.move) this.movingFloats.push({ sprite: s, base: p }); // 実効位置はsyncで追従
+        node.position.set(p.x + p.w / 2, p.y - 4);
+        this.imageLayer.addChild(node);
+        this.floatSprites.set(pi, { sprite: node, baseX: p.x + p.w / 2 });
+        if (p.move) this.movingFloats.push({ sprite: node, base: p }); // 実効位置はsyncで追従
       }
     }
 

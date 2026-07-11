@@ -301,6 +301,21 @@ if (Test-Path "$raw\stage-platform-bridge-01.png") {
 if (Test-Path "$raw\stage-platform-bridge-02.png") {
   [InkCut]::Process("$raw\stage-platform-bridge-02.png", "$stage\platform-bridge-1.png", 0.0, 1.0, 0.35, 1.0)
 }
+# 道中の小鐘(D-23)と嵐の雨雲(D-24、S3の空)。生成が届いたら自動処理(未着はスキップ)
+if (Test-Path "$raw\stage3-bell-01.png") {
+  [InkCut]::Process("$raw\stage3-bell-01.png", "$stage\bell.png", 0.0, 1.0)
+}
+foreach ($i in 1..3) {
+  if (Test-Path "$raw\stage3-cloud-storm-0$i.png") {
+    [InkCut]::Process("$raw\stage3-cloud-storm-0$i.png", "$stage\cloud-storm-$($i - 1).png", 0.0, 1.0)
+  }
+}
+# 墨の稲妻(D-25)。生成が届いたら自動処理(未着はコード描画でフォールバック)
+foreach ($i in 1..2) {
+  if (Test-Path "$raw\stage3-lightning-0$i.png") {
+    [InkCut]::Process("$raw\stage3-lightning-0$i.png", "$stage\lightning-$($i - 1).png", 0.0, 1.0)
+  }
+}
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-0.png", 0.00, 0.50)
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-1.png", 0.50, 1.00)
 [InkCut]::Process("$raw\stage-lantern-off-01.png", "$stage\lantern.png", 0.30, 0.70, 0.10, 0.90, $false)

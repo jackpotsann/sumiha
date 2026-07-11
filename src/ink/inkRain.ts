@@ -1,7 +1,8 @@
 // 墨の雨(SPEC 6.5 ステージ3「荒寺」の舞台演出)。Pixi描画層。
 // 画面座標に斜めの雨筋を流す手続き生成エフェクト。ロジック(判定・状態)には一切関与しない。
 // 濃淡・太さの違う筋を混ぜて「細い墨の雨筋」(D-16の絵と同じ傾き方向)に見せる。
-import { Container, Graphics } from 'pixi.js';
+import { Assets, Container, Graphics, Sprite } from 'pixi.js';
+import type { Texture } from 'pixi.js';
 import { COLOR_SUMI_DARK, LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../core/constants';
 
 // 視覚定数(手触りパラメータではないのでtuning対象外)
@@ -61,10 +62,25 @@ export class InkRainLayer {
   private strikeT = 999; // 現在の稲妻の経過秒(999=非発生)
   private surgeT = 0; // 雨が強まる残り秒
   private bolt: { x: number; y: number }[] = [];
+  private boltTextures: Texture[] = []; // Gemini製の稲妻(D-25)。無い間はコード描画
+  private boltSprite: Sprite | null = null;
 
   constructor() {
     this.view.addChild(this.g, this.fx);
     for (let i = 0; i < DROP_COUNT; i++) this.drops.push(newDrop());
+    void this.loadBoltArt();
+  }
+
+  /** Gemini製の稲妻(D-25)。未生成は想定内(コード描画で動く) */
+  private async loadBoltArt(): Promise<void> {
+    const base = import.meta.env.BASE_URL;
+    for (const f of ['lightning-0.png', 'lightning-1.png']) {
+      try {
+        this.boltTextures.push(await Assets.load<Texture>(`${base}art/stage/${f}`));
+      } catch {
+        // 未生成はスキップ
+      }
+    }
   }
 
   /** 稲妻の折れ線を作る(上端から地面近くまでジグザグに降ろす) */
@@ -88,7 +104,21 @@ export class InkRainLayer {
       this.nextStrike = STRIKE_MIN_INTERVAL + Math.random() * STRIKE_RAND_INTERVAL;
       this.strikeT = 0;
       this.surgeT = SURGE_SEC;
-      this.makeBolt();
+      if (this.boltTextures.length > 0) {
+        // Gemini製の稲妻(D-25、達也さん指定 2026-07-12)
+        if (this.boltSprite) this.boltSprite.destroy();
+        const tex = this.boltTextures[Math.floor(Math.random() * this.boltTextures.length)];
+        const s = new Sprite(tex);
+        s.anchor.set(0.5, 0);
+        const sc = (LOGICAL_HEIGHT * 0.85) / tex.height;
+        s.scale.set(Math.random() < 0.5 ? -sc : sc, sc);
+        s.position.set(MARGIN + Math.random() * (LOGICAL_WIDTH - MARGIN * 2), -6);
+        this.view.addChild(s);
+        this.boltSprite = s;
+        this.bolt = []; // コード描画の稲妻は使わない
+      } else {
+        this.makeBolt();
+      }
     }
     this.strikeT += dt;
     this.surgeT = Math.max(0, this.surgeT - dt);
@@ -97,6 +127,10 @@ export class InkRainLayer {
       this.fx
         .rect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT)
         .fill({ color: COLOR_WASHI, alpha: FLASH_ALPHA * (1 - this.strikeT / FLASH_SEC) });
+    }
+    if (this.boltSprite) {
+      this.boltSprite.visible = this.strikeT < BOLT_SEC;
+      this.boltSprite.alpha = Math.max(0, 1 - this.strikeT / BOLT_SEC);
     }
     if (this.strikeT < BOLT_SEC && this.bolt.length > 1) {
       const a = 0.9 * (1 - this.strikeT / BOLT_SEC);

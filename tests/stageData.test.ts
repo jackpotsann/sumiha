@@ -349,6 +349,6 @@ describe('parseStage(platform.skin / crumble、SPEC 6.6 v1.5.3)', () => {
     const s = parseStage(stage3Json);
     expect(s.platforms.filter((p) => p.crumble).length).toBeGreaterThanOrEqual(2);
     expect(s.platforms.some((p) => p.skin === 'bridge')).toBe(true);
-    expect(s.props.filter((p) => p.type === 'bell').length).toBeGreaterThanOrEqual(3);
+    expect(s.props.filter((p) => p.type === 'bell').length).toBe(2); // 達也さん指定「2個ほど」
   });
 });

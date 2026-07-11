@@ -66,7 +66,6 @@
     { "x": 3600, "type": "bamboo_cluster", "layer": "mid" },
     { "x": 4500, "type": "lantern_checkpoint", "layer": "near" },
     { "x": 5000, "type": "bamboo_cluster", "layer": "mid" },
-    { "x": 5450, "type": "bell", "layer": "near" },
     { "x": 6200, "type": "bamboo_cluster", "layer": "mid" },
     { "x": 7050, "type": "bell", "layer": "near" },
     { "x": 7500, "type": "bamboo_cluster", "layer": "mid" }

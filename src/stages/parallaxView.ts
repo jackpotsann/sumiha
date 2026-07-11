@@ -77,6 +77,10 @@ const FAR_SEQ_OVERLAP = 140; // 並べ置きの重なり幅(縁のぼかし同�
 // 空の雲(D-7)と霧の帯(D-6d改)。どちらもスクロールが遅い層なので、ワールド座標では
 // なく「レイヤー座標」(可視範囲 = ステージ幅×係数 + 画面幅)に等間隔で置く
 const SKY_CANDIDATES: readonly string[] = ['cloud-sky-0.png', 'cloud-sky-1.png', 'cloud-sky-2.png'];
+// S3は足場の雲との混同を避けるため専用の雨雲(D-24)を使う(生成が届くまで空は雲なし)
+const SKY_POOLS: Record<string, readonly string[]> = {
+  stage3_temple: ['cloud-storm-0.png', 'cloud-storm-1.png', 'cloud-storm-2.png'],
+};
 const MIST_CANDIDATES: readonly string[] = [
   'mist-0.png',
   'mist-1.png',
@@ -123,9 +127,10 @@ export class ParallaxView {
     const base = import.meta.env.BASE_URL;
     const decoPool = DECO_POOLS[stage.id] ?? STAGE1_DECO;
     const farFiles = FAR_FILES[stage.id] ?? FAR_FILES.stage1_bamboo;
+    const skyFiles = SKY_POOLS[stage.id] ?? SKY_CANDIDATES;
     const [farTextures, skyTextures, mistTextures, decoTextures] = await Promise.all([
       Promise.all(farFiles.map((f) => tryLoad(`${base}art/stage/${f}`))),
-      Promise.all(SKY_CANDIDATES.map((f) => tryLoad(`${base}art/stage/${f}`))),
+      Promise.all(skyFiles.map((f) => tryLoad(`${base}art/stage/${f}`))),
       Promise.all(MIST_CANDIDATES.map((f) => tryLoad(`${base}art/stage/${f}`))),
       Promise.all(decoPool.map((c) => tryLoad(`${base}art/stage/${c.file}`))),
     ]);
@@ -133,17 +138,15 @@ export class ParallaxView {
     const fars = farTextures.filter((t): t is Texture => t !== null);
     const far = fars.length === 1 ? fars[0] : null;
 
-    // 空の雲(最奥なので山より先に追加)。S3は「雲の足場」と紛らわしいため出さない
-    // (達也さん指摘 2026-07-12: 背景の雲と足場の雲の二重が不自然。遠景に雨雲は描き込み済み)
-    if (stage.id !== 'stage3_temple') {
-      this.buildSpotSprites(this.skyLayer, skyTextures, stage.width, PARALLAX_SKY, {
-        interval: SKY_INTERVAL,
-        alpha: SKY_ALPHA,
-        yBase: SKY_Y_BASE,
-        yStep: SKY_Y_STEP,
-        scaleOf: (tex) => (LOGICAL_HEIGHT * SKY_HEIGHT_RATIO) / tex.height,
-      });
-    }
+    // 空の雲(最奥なので山より先に追加)。S3はSKY_POOLSの雨雲(足場の雲と描き分ける。
+    // 達也さん指摘 2026-07-12: 上部に雲がないと盛り下がる+足場の雲との二重は不自然)
+    this.buildSpotSprites(this.skyLayer, skyTextures, stage.width, PARALLAX_SKY, {
+      interval: SKY_INTERVAL,
+      alpha: SKY_ALPHA,
+      yBase: SKY_Y_BASE,
+      yStep: SKY_Y_STEP,
+      scaleOf: (tex) => (LOGICAL_HEIGHT * SKY_HEIGHT_RATIO) / tex.height,
+    });
     this.view.addChild(this.skyLayer);
 
     if (far) {
