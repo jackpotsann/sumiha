@@ -159,16 +159,24 @@ export class TerrainView {
       skinFiles.map((f, i) => [f, poolTextures[staticFiles.length + movingFiles.length + i]]),
     );
 
-    // ゴールの寺(D-21)。stage_clearトリガーの位置に据える(未生成なら何も出ない)
+    // ゴールの寺(D-21)。stage_clearトリガーの位置に据える(未生成なら何も出ない)。
+    // 薄墨部分から背景が透けて鐘が見づらいため、和紙色の不透明な下地を敷く
+    // (達也さん指摘 2026-07-12「ゴールの鐘に背景が重なっている」)
     if (goalProp) {
       const trigger = this.stage.triggers.find((t) => t.type === 'stage_clear');
       if (trigger) {
+        const gy = groundYAt(this.stage, trigger.x) + GOAL_PROP_SINK;
         const s = new Sprite(goalProp);
         s.anchor.set(0.5, 1);
         const sc = (LOGICAL_HEIGHT * GOAL_PROP_HEIGHT_RATIO) / goalProp.height;
         s.scale.set(sc);
-        s.position.set(trigger.x, groundYAt(this.stage, trigger.x) + GOAL_PROP_SINK);
-        this.imageLayer.addChild(s);
+        s.position.set(trigger.x, gy);
+        const backW = goalProp.width * sc * 0.88;
+        const backH = LOGICAL_HEIGHT * GOAL_PROP_HEIGHT_RATIO * 0.92;
+        const back = new Graphics()
+          .rect(trigger.x - backW / 2, gy - backH, backW, backH)
+          .fill({ color: COLOR_WASHI });
+        this.imageLayer.addChild(back, s);
       }
     }
 
