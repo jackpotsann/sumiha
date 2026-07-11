@@ -370,6 +370,11 @@ if (Test-Path "$raw\ui-title-word-01.png") {
 if (Test-Path "$raw\ui-rakkan-01.png") {
   [InkCut]::Process("$raw\ui-rakkan-01.png", "$ui\rakkan.png", 0.0, 1.0, 0.0, 1.0, $true, $true)
 }
+# タイトルのキービジュアル(達也さん生成 2026-07-11、題字「墨刃」入りの一枚絵)。
+# 全画面背景としてそのまま使うため透過加工はしない(コピーのみ)
+if (Test-Path "$raw\ui-title-scene-01.png") {
+  Copy-Item "$raw\ui-title-scene-01.png" "$ui\title-scene.png" -Force
+}
 
 # クリア演出の下線の一筆(D-9b、採用4種をランダム表示)。
 # 不採用(原本のみ保存): -05-wave(うねりが大きく下線枠に収まらない)/ -06-splash(同)
