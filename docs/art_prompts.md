@@ -431,6 +431,14 @@ D-9b 下線の一筆(クリア演出の下線もGemini化。達也さん要望 2
 
 > 保存名: assets/art/raw/ui-ending-word-01.png(置くと自動処理。コード側は対応済み)
 
+### D-20 タイトルのキービジュアル(2026-07-11、達也さん発案・生成)
+
+題字「墨刃」入りの一枚絵。タイトル画面の全画面背景として無加工で使う(D-13の題字はフォールバックに降格)。
+プロンプトは達也さんがGemini上で直接調整したため未記録(**再生成する場合は達也さんに確認**)。
+内容: 竹林で主人公が敵を斬る場面+大きな題字「墨刃」+左上に「正」HUD風の書き込み+朱印。
+
+> 保存名: assets/art/raw/ui-title-scene-01.png → public/art/ui/title-scene.png(コピーのみ、透過加工なし)
+
 ### Step D 生成依頼リスト(達也さん作業)
 
 | # | 用途 | 保存先(採用時) | 目安の切り抜き | 状態 |
@@ -478,3 +486,10 @@ D-9b 下線の一筆(クリア演出の下線もGemini化。達也さん要望 2
 | stage2-bg-far-01/02 | ステージ2「渓谷」の遠景2案(D-11) | 2026-07-11 | assets/art/raw/stage2-bg-far-0[1-2].png | D-11プロンプト | **-02をお試し採用**(岩肌の描線が細かい版)→bg-far2.png(bg-farと同じ上下ぼかし+wrapX=400)。-01は予備。parallaxViewがステージidで切り替え |
 | enemy-oni-01/02 | 濃墨鬼4ポーズシート2案(D-12) | 2026-07-11 | assets/art/raw/enemy-oni-0[1-2]*.png | D-12プロンプト | **-01(①〜④番号版)採用**→oni-{idle,walk,raise,sweep}.png(境界0.28/0.485/0.691、下端の番号はfy0.92で除去)。**-02(キャプション版)は鉢巻がシルエット規約(鉢巻=竹槍兵)と衝突するため予備** |
 | ui-goal-{take,mizu,shu}-01 | ゴール「一画斬り」の章文字 竹/水/終(D-17) | 2026-07-11 | assets/art/raw/ui-goal-*-01.png | D-17プロンプト | **採用**→goal-{take,mizu,shu}-{0=最後の一画以外,1=最後の一画}.png(SplitStrokesで分割。一画の矩形は実測: 竹=右縦鉤/水=右払い/終=点)。shuはS3実装時に使用 |
+| ui-stage-name-01/02 | ステージ名の書 竹林/渓谷(D-18) | 2026-07-11 | assets/art/raw/ui-stage-name-0[1-2].png | D-18プロンプト | **採用**→stage-name-0.png(竹林)/ -1.png(渓谷)。HUDのライフ横に常時表示 |
+| ui-title-word-01 | タイトル題字「墨刃」(D-13) | 2026-07-11 | assets/art/raw/ui-title-word-01.png | D-13プロンプト | **採用**→title-word.png。ただしD-20キービジュアル採用によりフォールバック扱い(title-scene.png未配置時のみ表示) |
+| ui-rakkan-01 | 落款(朱印)「墨」(D-14) | 2026-07-11 | assets/art/raw/ui-rakkan-01.png | D-14プロンプト | **採用**→rakkan.png(keepColorで朱保持)。タイトル/エンディングの「バン」で共用 |
+| ui-ending-word-01 | エンディングの書「完」(D-19) | 2026-07-11 | assets/art/raw/ui-ending-word-01.png | D-19プロンプト | **採用**→ending-word.png |
+| ui-title-scene-01 | タイトルのキービジュアル(D-20) | 2026-07-11 | assets/art/raw/ui-title-scene-01.png | 達也さん直接生成(プロンプト未記録) | **採用**→title-scene.png(無加工コピー)。タイトル画面の全画面背景。落款は画面右下に「バン」、案内文字は和紙色+墨縁取り |
+| enemy-boss-01 | ボス「狂筆」4ポーズシート(D-15) | 2026-07-11 | assets/art/raw/enemy-boss-01.png | D-15プロンプト | **原本保存のみ**(①構え ②振りかぶり ③書き殴り ④怯み)。ボス実装はPhase 3のため切り出しは実装時に |
+| stage3-bg-far-01〜05 | ステージ3「荒寺」遠景5案(D-16) | 2026-07-11 | assets/art/raw/stage3-bg-far-0[1-5].png | D-16プロンプト | **原本保存のみ**。S3実装(Phase 3)時に達也さん目視で1案選定→加工。01=山門アップ(額縁風)/02=暗い空のシルエット/03=遠い廃墟群/04=中距離・霧多め/05=中距離・描き込み多め |
