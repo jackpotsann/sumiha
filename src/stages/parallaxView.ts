@@ -91,8 +91,8 @@ const SKY_POOLS: Record<string, readonly string[]> = {
 const SKY_COVER: Record<string, string> = {
   stage3_temple: 'cloud-cover.png',
 };
-const SKY_COVER_HEIGHT_RATIO = 0.34; // 曇天の帯の高さ(画面比)
-const SKY_COVER_ALPHA = 0.88;
+const SKY_COVER_HEIGHT_RATIO = 0.46; // 曇天の高さ(画面比)。遠景の雲頂まで雲で埋める
+const SKY_COVER_ALPHA = 0.92;
 const MIST_CANDIDATES: readonly string[] = [
   'mist-0.png',
   'mist-1.png',
