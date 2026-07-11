@@ -10,6 +10,7 @@ import {
   COLOR_SHU,
   COLOR_SUMI_DARK,
   COLOR_SUMI_MID,
+  COLOR_WASHI,
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
 } from '../core/constants';
@@ -38,7 +39,7 @@ import {
   standingPlatformIndex,
 } from '../stages/stageData';
 import type { StageData, StagePlatform } from '../stages/stageData';
-import { STAGE_JSONS, stageRequest } from '../stages/stageList';
+import { STAGE_INFO, STAGE_JSONS, stageRequest } from '../stages/stageList';
 import { TerrainView } from '../stages/terrainView';
 import { ChargeGauge } from '../ui/chargeGauge';
 import { HpSeiHud } from '../ui/hpSei';
@@ -204,6 +205,10 @@ export class PlayScene implements Scene {
   private hitstopTimer = 0; // ヒットストップ(SPEC 6.1)中はロジックを止める
   private respawnTimer = 0; // 死亡してから復活までの残り秒数
   private stageTime = 0; // 動く足場の位相(ヒットストップ中は進まない=世界時間)
+  private stageNameView: Text | null = null; // ステージ名表示(SPEC 6.5 v1.5)
+  private stageNameT = 0;
+  private paused = false; // ポーズ「休筆」(SPEC 7 v1.5)
+  private pauseOverlay: Container | null = null;
   private currentPlatforms: StagePlatform[]; // 前フレームの実効足場(搬送の判定に使う)
   private dustTimer = 0; // 塵化パーティクルの放出間隔管理
   private readonly chargeGauge = new ChargeGauge();
@@ -238,7 +243,7 @@ export class PlayScene implements Scene {
     private readonly input: InputSource,
     renderer: Renderer,
     private readonly stageIndex = 0,
-    private readonly changeStage: (next: number | 'ending') => void = () => {},
+    private readonly changeStage: (next: number | 'ending' | 'title') => void = () => {},
   ) {
     // ステージJSONは信用せず起動時に検証(不正ならここで明示エラー)
     this.stageData = parseStage(STAGE_JSONS[this.stageIndex]);
@@ -280,6 +285,42 @@ export class PlayScene implements Scene {
     );
     this.rebuildPlatformStrokes();
     this.camera.snap(this.playerCenterX(), this.fsm.facing, this.stageData.width, tuning);
+    // ステージ名表示(SPEC 6.5 v1.5): 「其の一 竹林」がふわっと出て消える
+    const info = STAGE_INFO[this.stageIndex];
+    const nameLabel = new Text({
+      text: info ? `${info.chapter} ${info.name}` : this.stageData.name,
+      style: { fontFamily: 'serif', fontSize: 54, fill: COLOR_SUMI_DARK },
+    });
+    nameLabel.anchor.set(0.5);
+    nameLabel.position.set(LOGICAL_WIDTH / 2, 218);
+    nameLabel.alpha = 0;
+    this.stageNameView = nameLabel;
+    this.container.addChild(nameLabel);
+
+    // ポーズ「休筆」(SPEC 7 v1.5)。半透明の紙+墨文字。最前面
+    const pause = new Container();
+    pause
+      .addChild(new Graphics().rect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT))
+      .clear()
+      .rect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT)
+      .fill({ color: COLOR_WASHI, alpha: 0.6 });
+    const pauseWord = new Text({
+      text: '休筆',
+      style: { fontFamily: 'serif', fontSize: 92, fill: COLOR_SUMI_DARK },
+    });
+    pauseWord.anchor.set(0.5);
+    pauseWord.position.set(LOGICAL_WIDTH / 2, LOGICAL_HEIGHT * 0.42);
+    const pauseHint = new Text({
+      text: 'Esc / P で再開　　Q でタイトルへ',
+      style: { fontFamily: 'serif', fontSize: 26, fill: COLOR_SUMI_DARK },
+    });
+    pauseHint.anchor.set(0.5);
+    pauseHint.position.set(LOGICAL_WIDTH / 2, LOGICAL_HEIGHT * 0.6);
+    pause.addChild(pauseWord, pauseHint);
+    pause.visible = false;
+    this.pauseOverlay = pause;
+    this.container.addChild(pause);
+
     this.stage.addChild(this.container);
     void this.loadTrailTextures();
     void this.loadClearWord();
@@ -318,13 +359,23 @@ export class PlayScene implements Scene {
   }
 
   update(dt: number): void {
+    const raw = this.input.read();
+
+    // ポーズ「休筆」(SPEC 7 v1.5): Esc/Pで世界ごと止める。Qでタイトルへ
+    if (raw.pausePressed) {
+      this.paused = !this.paused;
+      if (this.pauseOverlay) this.pauseOverlay.visible = this.paused;
+    }
+    if (this.paused) {
+      if (raw.quitPressed) this.changeStage('title');
+      return;
+    }
+
     // ヒットストップ: 世界ごと一瞬止める(描画は直前の状態で静止)
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= dt;
       return;
     }
-
-    const raw = this.input.read();
 
     // 状態機械を物理より先に更新し、状態に応じて物理への入力を絞る(SPEC 6.3)
     const events = this.fsm.update(
@@ -397,6 +448,8 @@ export class PlayScene implements Scene {
       slashHeld: raw.slashHeld,
       dodgePressed: false, // 回避はFSM側で処理済み(物理層は使わない)
       parryPressed: false, // パリィも同様にFSM側で処理済み
+      pausePressed: false, // ポーズはシーン冒頭で処理済み
+      quitPressed: false,
     };
 
     const fallSpeed = this.player.vy; // 着地判定用に更新前の落下速度を控える
@@ -582,6 +635,16 @@ export class PlayScene implements Scene {
       }
       b.g.scale.set(0.6 + 0.55 * (1 - (1 - p) ** 3));
       b.g.alpha = 1 - p;
+    }
+    // ステージ名表示(SPEC 6.5 v1.5): ふわっと出て、読める間だけ留まり、消える
+    if (this.stageNameView) {
+      this.stageNameT += dt;
+      const t = this.stageNameT;
+      this.stageNameView.alpha = t < 0.5 ? t / 0.5 : t < 2.0 ? 1 : Math.max(0, (2.6 - t) / 0.6);
+      if (t >= 2.6) {
+        this.stageNameView.destroy();
+        this.stageNameView = null;
+      }
     }
     this.hpHud.sync(dt); // 「正」の朱の弾け・書き直しアニメ
     this.livesHud.sync(dt); // 墨玉の雫アニメ

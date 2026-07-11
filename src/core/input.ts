@@ -12,6 +12,8 @@ export interface InputSnapshot {
   slashHeld: boolean; // 押しっぱなし(溜め斬り=一閃の判定用)
   dodgePressed: boolean; // 回避(SPEC 6.2: Shift / ボタン③フリック)
   parryPressed: boolean; // パリィ(SPEC 6.2: K / ボタン③タップ、Phase 3)
+  pausePressed: boolean; // ポーズ開閉(SPEC 7 v1.5: Esc / P)
+  quitPressed: boolean; // ポーズ中のタイトルへ(SPEC 7 v1.5: Q)
 }
 
 export interface InputSource {
@@ -26,6 +28,8 @@ const KEYS_JUMP = ['Space'];
 const KEYS_SLASH = ['KeyJ'];
 const KEYS_DODGE = ['ShiftLeft', 'ShiftRight'];
 const KEYS_PARRY = ['KeyK'];
+const KEYS_PAUSE = ['Escape', 'KeyP'];
+const KEYS_QUIT = ['KeyQ'];
 
 // DOMイベントに依存しない純ロジック部。テストは handleKeyDown/Up を直接叩く。
 export class KeyboardState implements InputSource {
@@ -34,6 +38,8 @@ export class KeyboardState implements InputSource {
   private slashPressedEdge = false;
   private dodgePressedEdge = false;
   private parryPressedEdge = false;
+  private pausePressedEdge = false;
+  private quitPressedEdge = false;
   /** キーボードが一度でも使われたか(タッチUI自動非表示の判定用、SPEC 4) */
   used = false;
 
@@ -45,6 +51,8 @@ export class KeyboardState implements InputSource {
     if (KEYS_SLASH.includes(code)) this.slashPressedEdge = true;
     if (KEYS_DODGE.includes(code)) this.dodgePressedEdge = true;
     if (KEYS_PARRY.includes(code)) this.parryPressedEdge = true;
+    if (KEYS_PAUSE.includes(code)) this.pausePressedEdge = true;
+    if (KEYS_QUIT.includes(code)) this.quitPressedEdge = true;
   }
 
   handleKeyUp(code: string): void {
@@ -63,6 +71,8 @@ export class KeyboardState implements InputSource {
       slashHeld: KEYS_SLASH.some((c) => this.down.has(c)),
       dodgePressed: this.dodgePressedEdge,
       parryPressed: this.parryPressedEdge,
+      pausePressed: this.pausePressedEdge,
+      quitPressed: this.quitPressedEdge,
     };
   }
 
@@ -71,6 +81,8 @@ export class KeyboardState implements InputSource {
     this.slashPressedEdge = false;
     this.dodgePressedEdge = false;
     this.parryPressedEdge = false;
+    this.pausePressedEdge = false;
+    this.quitPressedEdge = false;
   }
 }
 
@@ -82,6 +94,8 @@ const GAME_KEYS = [
   ...KEYS_SLASH,
   ...KEYS_DODGE,
   ...KEYS_PARRY,
+  ...KEYS_PAUSE,
+  ...KEYS_QUIT,
   'ArrowUp',
   'ArrowDown',
 ];

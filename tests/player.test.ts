@@ -24,6 +24,8 @@ function input(over: Partial<InputSnapshot> = {}): InputSnapshot {
     slashPressed: false,
     slashHeld: false,
     parryPressed: false,
+    pausePressed: false,
+    quitPressed: false,
     dodgePressed: false,
     ...over,
   };

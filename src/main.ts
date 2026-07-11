@@ -53,8 +53,9 @@ async function boot(): Promise<void> {
       scenes.change(new PlayScene(root, keyboard, app.renderer, index, advance));
     });
   };
-  const advance = (next: number | 'ending'): void => {
+  const advance = (next: number | 'ending' | 'title'): void => {
     if (next === 'ending') showEnding();
+    else if (next === 'title') showTitle();
     else startStage(next);
   };
   showTitle();
