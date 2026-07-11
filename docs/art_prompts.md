@@ -514,7 +514,7 @@ S3のゴール(stage_clearトリガー位置)に据える建物。SPEC「ボス�
 | stage2-bg-far-01/02 | ステージ2「渓谷」の遠景2案(D-11) | 2026-07-11 | assets/art/raw/stage2-bg-far-0[1-2].png | D-11プロンプト | **-02をお試し採用**(岩肌の描線が細かい版)→bg-far2.png(bg-farと同じ上下ぼかし+wrapX=400)。-01は予備。parallaxViewがステージidで切り替え |
 | enemy-oni-01/02 | 濃墨鬼4ポーズシート2案(D-12) | 2026-07-11 | assets/art/raw/enemy-oni-0[1-2]*.png | D-12プロンプト | **-01(①〜④番号版)採用**→oni-{idle,walk,raise,sweep}.png(境界0.28/0.485/0.691、下端の番号はfy0.92で除去)。**-02(キャプション版)は鉢巻がシルエット規約(鉢巻=竹槍兵)と衝突するため予備** |
 | ui-goal-{take,mizu,shu}-01 | ゴール「一画斬り」の章文字 竹/水/終(D-17) | 2026-07-11 | assets/art/raw/ui-goal-*-01.png | D-17プロンプト | **採用**→goal-{take,mizu,shu}-{0=最後の一画以外,1=最後の一画}.png(SplitStrokesで分割。一画の矩形は実測: 竹=右縦鉤/水=右払い/終=点)。shuはS3実装時に使用 |
-| ui-stage-name-01/02 | ステージ名の書 竹林/渓谷(D-18) | 2026-07-11 | assets/art/raw/ui-stage-name-0[1-2].png | D-18プロンプト | **採用**→stage-name-0.png(竹林)/ -1.png(渓谷)。HUDのライフ横に常時表示 |
+| ui-stage-name-01/02/03 | ステージ名の書 竹林/渓谷/荒寺(D-18) | 2026-07-11 | assets/art/raw/ui-stage-name-0[1-3].png | D-18プロンプト(文言差し替え) | **採用**→stage-name-0.png(竹林)/ -1.png(渓谷)/ -2.png(荒寺)。HUDのライフ横に常時表示 |
 | ui-title-word-01 | タイトル題字「墨刃」(D-13) | 2026-07-11 | assets/art/raw/ui-title-word-01.png | D-13プロンプト | **採用**→title-word.png。ただしD-20キービジュアル採用によりフォールバック扱い(title-scene.png未配置時のみ表示) |
 | ui-rakkan-01 | 落款(朱印)「墨」(D-14) | 2026-07-11 | assets/art/raw/ui-rakkan-01.png | D-14プロンプト | **採用**→rakkan.png(keepColorで朱保持)。タイトル/エンディングの「バン」で共用 |
 | ui-ending-word-01 | エンディングの書「完」(D-19) | 2026-07-11 | assets/art/raw/ui-ending-word-01.png | D-19プロンプト | **採用**→ending-word.png |
