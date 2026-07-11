@@ -16,11 +16,13 @@ const PANEL_STYLE = [
   'font:12px/1.6 monospace',
   'border-radius:4px',
   'user-select:none',
-  // 項目が増えて画面からはみ出すため、画面内に収めて縦スクロール(達也さん指摘 2026-07-11)
-  'max-height:calc(100vh - 16px)',
+  // 項目が増えて画面からはみ出すため、画面内に収めて縦スクロール(達也さん指摘 2026-07-11)。
+  // 下端はブラウザのツールバー等に隠れがちなので大きめに余白を取る(同 2026-07-11)
+  'max-height:calc(100vh - 90px)',
   'overflow-y:auto',
   'box-sizing:border-box',
   'overscroll-behavior:contain',
+  'padding-bottom:24px',
 ].join(';');
 
 export class DebugPanel {
@@ -44,16 +46,20 @@ export class DebugPanel {
     this.fpsLabel.style.marginBottom = '8px';
     this.root.appendChild(this.fpsLabel);
 
-    for (const def of TUNING_SLIDERS) {
-      this.root.appendChild(this.buildSlider(def.key, def.label, def.min, def.max, def.step));
-    }
-
-    // チェックボックス(CLAUDE.md: 当たり判定の可視化・無敵チート)
+    // よく使う操作(ステージ切替・チェック類)を上に置く。スライダーは数が多く
+    // スクロールが要るため下へ(下端はツールバーに隠れがち、達也さん指摘 2026-07-11)
+    this.root.appendChild(this.buildStageSelect());
     this.root.appendChild(this.buildCheckbox('showHitboxes', '当たり判定を表示'));
     this.root.appendChild(this.buildCheckbox('invincible', '無敵'));
     this.root.appendChild(this.buildCheckbox('spawnYari', '竹槍兵を湧かせる(入れ直すたび1体)'));
     this.root.appendChild(this.buildCheckbox('spawnOni', '濃墨鬼を湧かせる(入れ直すたび1体)'));
-    this.root.appendChild(this.buildStageSelect());
+
+    const divider = document.createElement('div');
+    divider.setAttribute('style', 'margin:8px 0;border-top:1px solid rgba(245,240,230,0.3)');
+    this.root.appendChild(divider);
+    for (const def of TUNING_SLIDERS) {
+      this.root.appendChild(this.buildSlider(def.key, def.label, def.min, def.max, def.step));
+    }
 
     parent.appendChild(this.root);
   }
