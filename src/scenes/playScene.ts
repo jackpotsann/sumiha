@@ -298,7 +298,7 @@ export class PlayScene implements Scene {
       style: { fontFamily: 'serif', fontSize: 22, fill: COLOR_SUMI_DARK },
     });
     nameLabel.anchor.set(0, 0.5);
-    nameLabel.position.set(228, 48); // 墨玉の右どなり
+    nameLabel.position.set(124, 16); // 墨玉(3つの命)の真上(達也さん指定)
     nameLabel.alpha = 0.85;
     this.stageNameView = nameLabel;
     this.container.addChild(nameLabel);
@@ -357,7 +357,7 @@ export class PlayScene implements Scene {
       if (this.stageNameView) {
         const s = new Sprite(nameTex);
         s.anchor.set(0, 0.5);
-        s.scale.set(34 / nameTex.height);
+        s.scale.set(26 / nameTex.height); // 墨玉の上に収まる小ささ
         s.position.copyFrom(this.stageNameView.position);
         s.alpha = 0.9;
         this.container.addChild(s);
