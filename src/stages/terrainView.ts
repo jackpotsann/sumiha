@@ -224,7 +224,10 @@ export class TerrainView {
         }
         if (decoFlipX(p.x)) s.scale.x = -s.scale.x; // 左右反転もランダムで反復感を消す
         node.position.set(p.x + p.w / 2, p.y - 4);
-        this.imageLayer.addChild(node);
+        // 塀は地面の帯より奥に描く(根元が帯に隠れて接地が自然になる。
+        // 崩落復活時に地面の手前へポンと出る違和感の修正 2026-07-12)
+        if (isWall) this.imageLayer.addChildAt(node, 0);
+        else this.imageLayer.addChild(node);
         this.floatSprites.set(pi, { sprite: node, baseX: p.x + p.w / 2 });
         if (p.move) this.movingFloats.push({ sprite: node, base: p }); // 実効位置はsyncで追従
       }

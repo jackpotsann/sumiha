@@ -79,7 +79,12 @@ const FAR_SEQ_OVERLAP = 140; // 並べ置きの重なり幅(縁のぼかし同�
 const SKY_CANDIDATES: readonly string[] = ['cloud-sky-0.png', 'cloud-sky-1.png', 'cloud-sky-2.png'];
 // S3は足場の雲との混同を避けるため専用の雨雲(D-24)を使う(生成が届くまで空は雲なし)
 const SKY_POOLS: Record<string, readonly string[]> = {
-  stage3_temple: ['cloud-storm-0.png', 'cloud-storm-1.png', 'cloud-storm-2.png'],
+  stage3_temple: [
+    'cloud-storm-0.png',
+    'cloud-storm-1.png',
+    'cloud-storm-2.png',
+    'cloud-storm-3.png',
+  ],
 };
 const MIST_CANDIDATES: readonly string[] = [
   'mist-0.png',

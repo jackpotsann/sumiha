@@ -305,7 +305,7 @@ if (Test-Path "$raw\stage-platform-bridge-02.png") {
 if (Test-Path "$raw\stage3-bell-01.png") {
   [InkCut]::Process("$raw\stage3-bell-01.png", "$stage\bell.png", 0.0, 1.0)
 }
-foreach ($i in 1..3) {
+foreach ($i in 1..4) {
   if (Test-Path "$raw\stage3-cloud-storm-0$i.png") {
     [InkCut]::Process("$raw\stage3-cloud-storm-0$i.png", "$stage\cloud-storm-$($i - 1).png", 0.0, 1.0)
   }

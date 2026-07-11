@@ -569,3 +569,6 @@ S3の最奥の空に流す雨雲。**足場の白い雲と見分けがつくよ�
 | ui-goal-shu-02-alt | 「終」の書(単体・完成形) | 2026-07-11 | assets/art/raw/ui-goal-shu-02-alt.png | D-19系(達也さん生成) | **予備**(原本のみ保存)。ゴール「一画斬り」用の終はD-17採用分(goal-shu-0/1)を継続使用。差し替える場合は一画矩形の再実測が必要 |
 | stage3-goal-01 | ゴールの寺=鐘楼(D-21) | 2026-07-12 | assets/art/raw/stage3-goal-01.png | D-21プロンプト | **採用**→goal-temple.png。stage_clearトリガー位置に自動配置(表示高さ=画面比0.52、terrainViewのGOAL_PROP_HEIGHT_RATIO) |
 | stage-platform-bridge-01〜03 | 橋の足場3案(D-22) | 2026-07-12 | assets/art/raw/stage-platform-bridge-0[1-2].png / -03-alt.png | D-22プロンプト | **-01(柱つき)/-02(霧の袂)採用**→platform-bridge-0/1.png(上35%=奥の欄干を切除して橋板上面≒判定上面)。S3の静止足場プールに追加。-03(滲み強)は予備 |
+| stage3-bell-01 | 道中の小鐘(D-23) | 2026-07-12 | assets/art/raw/stage3-bell-01.png | D-23プロンプト | **採用**→bell.png(仮表示から差し替え) |
+| stage3-cloud-storm-01〜04 | 嵐の雨雲4案(D-24) | 2026-07-12 | assets/art/raw/stage3-cloud-storm-0[1-4].png | D-24プロンプト | **4枚全て採用**→cloud-storm-0〜3.png(S3の空プール。01=黒雲+雨脚/02=ワイド劇的/03=密な黒雲/04=薄め) |
+| stage3-lightning-01〜03 | 墨の稲妻3案(D-25) | 2026-07-12 | assets/art/raw/stage3-lightning-0[1-2].png / -03-alt.png | D-25プロンプト | **-01(流麗)/-02(枝分かれ)採用**→lightning-0/1.png(嵐の間でランダム表示・左右反転あり)。-03(太い・横棘)は予備 |
