@@ -86,6 +86,13 @@ const SKY_POOLS: Record<string, readonly string[]> = {
     'cloud-storm-3.png',
   ],
 };
+// 空全体を覆う雲の帯(達也さん指定 2026-07-12「一部置くのではなく全体を雲に」)。
+// 登録があるステージはスポット配置の代わりに横タイルの曇天を敷く
+const SKY_COVER: Record<string, string> = {
+  stage3_temple: 'cloud-cover.png',
+};
+const SKY_COVER_HEIGHT_RATIO = 0.34; // 曇天の帯の高さ(画面比)
+const SKY_COVER_ALPHA = 0.88;
 const MIST_CANDIDATES: readonly string[] = [
   'mist-0.png',
   'mist-1.png',
@@ -122,6 +129,7 @@ export class ParallaxView {
   private readonly midLayer = new Container();
   private farTile: TilingSprite | null = null;
   private readonly farLayer = new Container(); // 複数枚ミックス時の遠景(並べ置き)
+  private skyCover: TilingSprite | null = null; // 空全体を覆う曇天の帯(S3)
   private destroyed = false;
 
   constructor(stage: StageData) {
@@ -133,25 +141,36 @@ export class ParallaxView {
     const decoPool = DECO_POOLS[stage.id] ?? STAGE1_DECO;
     const farFiles = FAR_FILES[stage.id] ?? FAR_FILES.stage1_bamboo;
     const skyFiles = SKY_POOLS[stage.id] ?? SKY_CANDIDATES;
-    const [farTextures, skyTextures, mistTextures, decoTextures] = await Promise.all([
+    const coverFile = SKY_COVER[stage.id];
+    const [farTextures, skyTextures, mistTextures, decoTextures, skyCoverTex] = await Promise.all([
       Promise.all(farFiles.map((f) => tryLoad(`${base}art/stage/${f}`))),
       Promise.all(skyFiles.map((f) => tryLoad(`${base}art/stage/${f}`))),
       Promise.all(MIST_CANDIDATES.map((f) => tryLoad(`${base}art/stage/${f}`))),
       Promise.all(decoPool.map((c) => tryLoad(`${base}art/stage/${c.file}`))),
+      coverFile ? tryLoad(`${base}art/stage/${coverFile}`) : Promise.resolve(null),
     ]);
     if (this.destroyed) return;
     const fars = farTextures.filter((t): t is Texture => t !== null);
     const far = fars.length === 1 ? fars[0] : null;
 
-    // 空の雲(最奥なので山より先に追加)。S3はSKY_POOLSの雨雲(足場の雲と描き分ける。
-    // 達也さん指摘 2026-07-12: 上部に雲がないと盛り下がる+足場の雲との二重は不自然)
-    this.buildSpotSprites(this.skyLayer, skyTextures, stage.width, PARALLAX_SKY, {
-      interval: SKY_INTERVAL,
-      alpha: SKY_ALPHA,
-      yBase: SKY_Y_BASE,
-      yStep: SKY_Y_STEP,
-      scaleOf: (tex) => (LOGICAL_HEIGHT * SKY_HEIGHT_RATIO) / tex.height,
-    });
+    // 空の雲(最奥なので山より先に追加)。SKY_COVERがあるステージは
+    // 空全体を覆う曇天の帯(横タイル)、それ以外はスポット配置
+    if (skyCoverTex) {
+      const h = LOGICAL_HEIGHT * SKY_COVER_HEIGHT_RATIO;
+      this.skyCover = new TilingSprite({ texture: skyCoverTex, width: LOGICAL_WIDTH, height: h });
+      const sc = h / skyCoverTex.height;
+      this.skyCover.tileScale.set(sc, sc);
+      this.skyCover.alpha = SKY_COVER_ALPHA;
+      this.view.addChild(this.skyCover);
+    } else {
+      this.buildSpotSprites(this.skyLayer, skyTextures, stage.width, PARALLAX_SKY, {
+        interval: SKY_INTERVAL,
+        alpha: SKY_ALPHA,
+        yBase: SKY_Y_BASE,
+        yStep: SKY_Y_STEP,
+        scaleOf: (tex) => (LOGICAL_HEIGHT * SKY_HEIGHT_RATIO) / tex.height,
+      });
+    }
     this.view.addChild(this.skyLayer);
 
     if (far) {
@@ -251,6 +270,7 @@ export class ParallaxView {
   /** カメラ位置に応じて各層をずらす(毎フレーム) */
   sync(cameraX: number): void {
     this.skyLayer.x = layerShiftX(cameraX, PARALLAX_SKY);
+    if (this.skyCover) this.skyCover.tilePosition.x = layerShiftX(cameraX, PARALLAX_SKY);
     if (this.farTile) this.farTile.tilePosition.x = layerShiftX(cameraX, PARALLAX_FAR);
     this.farLayer.x = layerShiftX(cameraX, PARALLAX_FAR);
     this.mistLayer.x = layerShiftX(cameraX, PARALLAX_MIST);

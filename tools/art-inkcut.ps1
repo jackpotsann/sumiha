@@ -310,6 +310,11 @@ foreach ($i in 1..4) {
     [InkCut]::Process("$raw\stage3-cloud-storm-0$i.png", "$stage\cloud-storm-$($i - 1).png", 0.0, 1.0)
   }
 }
+# S3の空全体を覆う雲の帯(達也さん指定 2026-07-12「一部置くのではなく全体を雲に」)。
+# 黒雲+雨脚(-01)を横シームレス化(wrapX)して上部いっぱいにタイル表示する
+if (Test-Path "$raw\stage3-cloud-storm-01.png") {
+  [InkCut]::Process("$raw\stage3-cloud-storm-01.png", "$stage\cloud-cover.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 0, 100, 400)
+}
 # 墨の稲妻(D-25)。生成が届いたら自動処理(未着はコード描画でフォールバック)
 foreach ($i in 1..2) {
   if (Test-Path "$raw\stage3-lightning-0$i.png") {
