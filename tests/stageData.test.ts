@@ -193,11 +193,42 @@ describe('groundYAt(敵の接地・染みの落着位置に使う)', () => {
     const raw = validRaw();
     raw.platforms = [
       { x: 0, y: 620, w: 1000, h: 100 },
+      // 広い隙間は浮遊足場で橋渡し(地面ギャップ検証を通すため。groundYAtはfloatingを無視する)
+      { x: 1100, y: 590, w: 300, h: 36, type: 'floating' },
+      { x: 1600, y: 590, w: 300, h: 36, type: 'floating' },
       { x: 2000, y: 560, w: 500, h: 100 },
     ];
     const s = parseStage(raw);
     expect(groundYAt(s, 2100)).toBe(560);
     expect(groundYAt(s, 1500)).toBe(620); // 隙間はbaseGroundY(広い方=620)
+  });
+});
+
+describe('parseStage(地面の隙間: 直接ジャンプは150pxまで、S3の実害 2026-07-11)', () => {
+  function groundsWithGap(gap: number): Record<string, unknown> {
+    const raw = validRaw();
+    raw.platforms = [
+      { x: 0, y: 620, w: 1000, h: 100 },
+      { x: 1000 + gap, y: 620, w: 2000, h: 100 },
+    ];
+    return raw;
+  }
+  it('150pxの隙間はOK(境界値)', () => {
+    expect(() => parseStage(groundsWithGap(150))).not.toThrow();
+  });
+  it('151px以上の素の隙間はフィールド名入りのエラーで弾く', () => {
+    expect(() => parseStage(groundsWithGap(180))).toThrow(/地面の隙間/);
+  });
+  it('広い隙間でも浮遊足場が横に掛かっていればOK', () => {
+    const raw = groundsWithGap(300);
+    (raw.platforms as Record<string, unknown>[]).push({
+      x: 1080,
+      y: 575,
+      w: 150,
+      h: 36,
+      type: 'floating',
+    });
+    expect(() => parseStage(raw)).not.toThrow();
   });
 });
 

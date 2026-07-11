@@ -64,12 +64,15 @@ const DECO_POOLS: Record<string, readonly DecoEntry[]> = {
   stage2_gorge: STAGE2_DECO,
   stage3_temple: STAGE3_DECO,
 };
-// 遠景タイル(D-1/D-11/D-16)。ステージidで切り替え
-const FAR_FILES: Record<string, string> = {
-  stage1_bamboo: 'bg-far.png',
-  stage2_gorge: 'bg-far2.png',
-  stage3_temple: 'bg-far3.png',
+// 遠景(D-1/D-11/D-16)。ステージidで切り替え。
+// 1枚なら横タイル(TilingSprite)、複数枚なら順に並べ置いて「同じ景色の繰り返し」を消す
+// (達也さん指摘 2026-07-11「同じ奴が何度も来て不自然」)
+const FAR_FILES: Record<string, readonly string[]> = {
+  stage1_bamboo: ['bg-far.png'],
+  stage2_gorge: ['bg-far2.png'],
+  stage3_temple: ['bg-far3-0.png', 'bg-far3-1.png', 'bg-far3-2.png'],
 };
+const FAR_SEQ_OVERLAP = 140; // 並べ置きの重なり幅(縁のぼかし同士を溶かす)
 
 // 空の雲(D-7)と霧の帯(D-6d改)。どちらもスクロールが遅い層なので、ワールド座標では
 // なく「レイヤー座標」(可視範囲 = ステージ幅×係数 + 画面幅)に等間隔で置く
@@ -109,6 +112,7 @@ export class ParallaxView {
   private readonly mistLayer = new Container(); // 遠景と中景の間: 霧の帯
   private readonly midLayer = new Container();
   private farTile: TilingSprite | null = null;
+  private readonly farLayer = new Container(); // 複数枚ミックス時の遠景(並べ置き)
   private destroyed = false;
 
   constructor(stage: StageData) {
@@ -118,13 +122,16 @@ export class ParallaxView {
   private async load(stage: StageData): Promise<void> {
     const base = import.meta.env.BASE_URL;
     const decoPool = DECO_POOLS[stage.id] ?? STAGE1_DECO;
-    const [far, skyTextures, mistTextures, decoTextures] = await Promise.all([
-      tryLoad(`${base}art/stage/${FAR_FILES[stage.id] ?? 'bg-far.png'}`),
+    const farFiles = FAR_FILES[stage.id] ?? FAR_FILES.stage1_bamboo;
+    const [farTextures, skyTextures, mistTextures, decoTextures] = await Promise.all([
+      Promise.all(farFiles.map((f) => tryLoad(`${base}art/stage/${f}`))),
       Promise.all(SKY_CANDIDATES.map((f) => tryLoad(`${base}art/stage/${f}`))),
       Promise.all(MIST_CANDIDATES.map((f) => tryLoad(`${base}art/stage/${f}`))),
       Promise.all(decoPool.map((c) => tryLoad(`${base}art/stage/${c.file}`))),
     ]);
     if (this.destroyed) return;
+    const fars = farTextures.filter((t): t is Texture => t !== null);
+    const far = fars.length === 1 ? fars[0] : null;
 
     // 空の雲(最奥なので山より先に追加)
     this.buildSpotSprites(this.skyLayer, skyTextures, stage.width, PARALLAX_SKY, {
@@ -144,6 +151,23 @@ export class ParallaxView {
       this.farTile.alpha = FAR_ALPHA;
       this.farTile.position.y = LOGICAL_HEIGHT * FAR_TOP_RATIO;
       this.view.addChild(this.farTile);
+    } else if (fars.length > 1) {
+      // 複数枚を順繰りに並べ置き(縁のぼかし同士を重ねて溶かす)。
+      // 遠景層の可視スパンは狭い(ステージ幅×係数+画面幅)ので数枚で覆える
+      const height = LOGICAL_HEIGHT * FAR_HEIGHT_RATIO;
+      const span = stage.width * PARALLAX_FAR + LOGICAL_WIDTH + FAR_SEQ_OVERLAP;
+      let cursor = 0;
+      for (let i = 0; cursor < span; i++) {
+        const tex = fars[i % fars.length];
+        const s = new Sprite(tex);
+        const sc = height / tex.height;
+        s.scale.set(sc);
+        s.alpha = FAR_ALPHA;
+        s.position.set(cursor, LOGICAL_HEIGHT * FAR_TOP_RATIO);
+        this.farLayer.addChild(s);
+        cursor += tex.width * sc - FAR_SEQ_OVERLAP;
+      }
+      this.view.addChild(this.farLayer);
     }
 
     // 霧の帯(山の裾と中景の間に漂わせる)
@@ -217,6 +241,7 @@ export class ParallaxView {
   sync(cameraX: number): void {
     this.skyLayer.x = layerShiftX(cameraX, PARALLAX_SKY);
     if (this.farTile) this.farTile.tilePosition.x = layerShiftX(cameraX, PARALLAX_FAR);
+    this.farLayer.x = layerShiftX(cameraX, PARALLAX_FAR);
     this.mistLayer.x = layerShiftX(cameraX, PARALLAX_MIST);
     this.midLayer.x = layerShiftX(cameraX, PARALLAX_MID);
   }

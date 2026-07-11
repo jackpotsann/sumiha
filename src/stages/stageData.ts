@@ -61,6 +61,10 @@ const ENEMY_KINDS: readonly EnemyKind[] = ['ashigaru', 'crow', 'yari', 'oni'];
 // ジャンプ最大高さは約98px。tuningを大きく変えたらここも見直すこと。
 const REACH_MAX_RISE_PX = 90; // 足がかり上面からこの高さまでなら飛び乗れる(98pxへの安全マージン)
 const REACH_MAX_GAP_X_PX = 200; // 足がかりとの水平ギャップの許容量
+// 地面同士を直接飛び越えられる隙間の上限。水平ジャンプ距離は約155px
+// (速度280×滞空0.55s)なので、直接越えは150px以下に制限する。
+// これを超える隙間は浮遊足場が橋渡ししていること(S3で180px隙間が越えられなかった実害 2026-07-11)
+const REACH_MAX_GROUND_GAP_PX = 150;
 
 /** 2つの足場のX区間の隙間(重なっていれば0) */
 function horizontalGap(a: StagePlatform, b: StagePlatform): number {
@@ -85,6 +89,33 @@ function validateReachability(platforms: StagePlatform[]): void {
       );
     }
   });
+  validateGroundGaps(platforms);
+}
+
+/** 隣り合う地面の隙間が直接ジャンプ可能(150px以下)か、浮遊足場が橋渡ししていることを保証する。
+ * 動く足場は基準位置で判定(可動範囲の端が隙間に掛かっていれば渡れるとみなす) */
+function validateGroundGaps(platforms: StagePlatform[]): void {
+  const grounds = platforms
+    .filter((p) => p.kind === 'ground')
+    .sort((a, b) => a.x - b.x);
+  for (let i = 0; i + 1 < grounds.length; i++) {
+    const left = grounds[i];
+    const right = grounds[i + 1];
+    const gap = right.x - (left.x + left.w);
+    if (gap <= REACH_MAX_GROUND_GAP_PX) continue;
+    // 隙間区間に横方向で掛かる浮遊足場があれば橋渡しとみなす
+    const gapStart = left.x + left.w;
+    const bridged = platforms.some(
+      (f) => f.kind === 'floating' && f.x < right.x && f.x + f.w > gapStart,
+    );
+    if (!bridged) {
+      fail(
+        'stage.platforms',
+        `の地面の隙間(x=${gapStart}〜${right.x}、${gap}px)が広すぎます` +
+          `(直接ジャンプは${REACH_MAX_GROUND_GAP_PX}pxまで。超える場合は浮遊足場で橋渡しすること)`,
+      );
+    }
+  }
 }
 
 function fail(path: string, message: string): never {

@@ -21,6 +21,8 @@ import type { StageData, StagePlatform } from './stageData';
 // 視覚定数(手触り6.1の対象外)
 const FLOAT_WIDTH_OVERHANG = 1.08; // 浮遊足場画像は判定より少し広く(払いのはみ出し分)
 const FLOAT_HEIGHT_RATIO = 1.7; // 画像の見た目の厚み(判定hに対する倍率)
+const GOAL_PROP_HEIGHT_RATIO = 0.52; // ゴールの寺(D-21)の表示高さ(画面比)
+const GOAL_PROP_SINK = 8; // ゴールの寺の根元を地面に少し沈めて接地感を出す
 
 // 浮遊足場のバリエーション(D-4採用分)。ステージidごとに合うプールを使い、
 // 配置点の位置ハッシュでどれかが出る
@@ -37,15 +39,16 @@ const PLATFORM_POOLS: Record<string, readonly string[]> = {
     'platform-wall-0.png',
     'platform-wall-1.png',
   ],
-  // 荒寺(S3): 朽ちた瓦塀+岩棚(雲はS2の顔なので出さない)
-  stage3_temple: [
-    'platform-wall-0.png',
-    'platform-wall-1.png',
-    'platform-rock-0.png',
-    'platform-rock-2.png',
-  ],
+  // 荒寺(S3): 寺の塀のみ(達也さん指定 2026-07-11「あれ寺だから塀の素材」)。
+  // platform-bridge-0.png(橋、D-22)は生成が届いたらプールに自然に加わる(未配置は抜ける)
+  stage3_temple: ['platform-wall-0.png', 'platform-wall-1.png', 'platform-bridge-0.png'],
 };
 const DEFAULT_PLATFORM_POOL = PLATFORM_POOLS.stage1_bamboo;
+// 動く足場の専用プール(達也さん指定 2026-07-11「動いている足場は雲のまま」)。
+// 登録が無いステージは通常プールを使う
+const MOVING_POOLS: Record<string, readonly string[]> = {
+  stage3_temple: ['platform-cloud-0.png', 'platform-cloud-1.png'],
+};
 const LANTERN_HEIGHT = 130; // 仮表示・画像共通の灯籠の高さ
 const LANTERN_LIGHT_Y = 77; // 根元から火袋(明かり窓)中心までの高さ
 // 灯りの放射グラデーション近似(同心円を外側から重ねる): [半径, アルファ]
@@ -95,16 +98,35 @@ export class TerrainView {
 
   private async load(): Promise<void> {
     const base = import.meta.env.BASE_URL;
-    const [ground, lantern, lanternLit, ...floatTextures] = await Promise.all([
+    const staticFiles = PLATFORM_POOLS[this.stage.id] ?? DEFAULT_PLATFORM_POOL;
+    const movingFiles = MOVING_POOLS[this.stage.id] ?? [];
+    const [ground, lantern, lanternLit, goalProp, ...poolTextures] = await Promise.all([
       tryLoad(`${base}art/stage/ground-strip.png`),
       tryLoad(`${base}art/stage/lantern.png`),
       tryLoad(`${base}art/stage/lantern-lit.png`),
-      ...(PLATFORM_POOLS[this.stage.id] ?? DEFAULT_PLATFORM_POOL).map((f) =>
-        tryLoad(`${base}art/stage/${f}`),
-      ),
+      tryLoad(`${base}art/stage/goal-temple.png`),
+      ...[...staticFiles, ...movingFiles].map((f) => tryLoad(`${base}art/stage/${f}`)),
     ]);
     if (this.destroyed) return;
-    const floatPool = floatTextures.filter((t): t is Texture => t !== null);
+    const floatPool = poolTextures
+      .slice(0, staticFiles.length)
+      .filter((t): t is Texture => t !== null);
+    const movingPool = poolTextures
+      .slice(staticFiles.length)
+      .filter((t): t is Texture => t !== null);
+
+    // ゴールの寺(D-21)。stage_clearトリガーの位置に据える(未生成なら何も出ない)
+    if (goalProp) {
+      const trigger = this.stage.triggers.find((t) => t.type === 'stage_clear');
+      if (trigger) {
+        const s = new Sprite(goalProp);
+        s.anchor.set(0.5, 1);
+        const sc = (LOGICAL_HEIGHT * GOAL_PROP_HEIGHT_RATIO) / goalProp.height;
+        s.scale.set(sc);
+        s.position.set(trigger.x, groundYAt(this.stage, trigger.x) + GOAL_PROP_SINK);
+        this.imageLayer.addChild(s);
+      }
+    }
 
     for (const p of this.stage.platforms) {
       if (p.kind === 'ground' && ground) {
@@ -114,8 +136,11 @@ export class TerrainView {
         tile.tileScale.set(sc, sc);
         tile.position.set(p.x, p.y);
         this.imageLayer.addChild(tile);
-      } else if (p.kind === 'floating' && floatPool.length > 0) {
-        const tex = floatPool[decoVariantIndex(p.x, floatPool.length)];
+      } else if (p.kind === 'floating' && (floatPool.length > 0 || movingPool.length > 0)) {
+        // 動く足場は専用プール(雲)を優先(達也さん指定)。無ければ通常プール
+        const pool = p.move && movingPool.length > 0 ? movingPool : floatPool;
+        if (pool.length === 0) continue;
+        const tex = pool[decoVariantIndex(p.x, pool.length)];
         const s = new Sprite(tex);
         s.anchor.set(0.5, 0);
         s.width = p.w * FLOAT_WIDTH_OVERHANG;

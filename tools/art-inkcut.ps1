@@ -284,8 +284,19 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 # ステージ2「渓谷」の遠景(D-11)。bg-farと同じ縁ぼかし+シームレス化。
 # -02(岩肌の描線が細かい版)をお試し採用(達也さん 2026-07-11)。-01は予備
 [InkCut]::Process("$raw\stage2-bg-far-02.png", "$stage\bg-far2.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 0, 150, 400)
-# ステージ3「荒寺」の遠景(D-16)。-04(中距離・霧多め)採用、-02(暗いシルエット)が第二候補で他は予備
-[InkCut]::Process("$raw\stage3-bg-far-04.png", "$stage\bg-far3.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 0, 180, 400)
+# ステージ3「荒寺」の遠景(D-16)。3案を並べ置きミックス(達也さん指摘 2026-07-11「同じ奴が
+# 何度も来て不自然」)。自タイルではなく異種を隣接させるため wrapX ではなく fadeX(縁ぼかし)で繋ぐ。
+# -01は額縁風の枠があるため内側を切り出す。-02(暗いシルエット)/-05は予備
+[InkCut]::Process("$raw\stage3-bg-far-04.png", "$stage\bg-far3-0.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 150, 180, 0)
+[InkCut]::Process("$raw\stage3-bg-far-03.png", "$stage\bg-far3-1.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 150, 180, 0)
+[InkCut]::Process("$raw\stage3-bg-far-01.png", "$stage\bg-far3-2.png", 0.04, 0.96, 0.05, 0.95, $false, $false, 1.0, 150, 180, 0)
+# ゴールの寺(D-21)と橋の足場(D-22)。生成が届いたら自動処理(未着はスキップ)
+if (Test-Path "$raw\stage3-goal-01.png") {
+  [InkCut]::Process("$raw\stage3-goal-01.png", "$stage\goal-temple.png", 0.0, 1.0)
+}
+if (Test-Path "$raw\stage-platform-bridge-01.png") {
+  [InkCut]::Process("$raw\stage-platform-bridge-01.png", "$stage\platform-bridge-0.png", 0.0, 1.0)
+}
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-0.png", 0.00, 0.50)
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-1.png", 0.50, 1.00)
 [InkCut]::Process("$raw\stage-lantern-off-01.png", "$stage\lantern.png", 0.30, 0.70, 0.10, 0.90, $false)
