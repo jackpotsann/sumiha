@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import stage1Json from '../src/stages/stage1_bamboo.json';
 import stage2Json from '../src/stages/stage2_gorge.json';
+import stage3Json from '../src/stages/stage3_temple.json';
 import { LANTERN_TOUCH_RANGE } from '../src/stages/parallax';
 import {
   advanceCheckpointX,
@@ -255,5 +256,26 @@ describe('ステージ2「渓谷」(実データ)', () => {
     expect(s.id).toBe('stage2_gorge');
     expect(s.platforms.some((p) => p.move)).toBe(true); // 動く足場がある
     expect(s.spawns.some((sp) => sp.type === 'yari')).toBe(true); // 竹槍兵が出る
+  });
+});
+
+describe('ステージ3「荒寺」(実データ、SPEC 6.5)', () => {
+  it('stage3_temple.json が検証を通る(到達可能性含む)', () => {
+    const s = parseStage(stage3Json);
+    expect(s.id).toBe('stage3_temple');
+    expect(s.weather).toBe('ink_rain'); // 墨の雨
+    expect(s.spawns.filter((sp) => sp.type === 'oni').length).toBeGreaterThanOrEqual(2); // 濃墨鬼が正式登場
+    expect(s.props.some((p) => p.type === 'lantern_checkpoint')).toBe(true);
+  });
+});
+
+describe('parseStage(weather、SPEC 6.5)', () => {
+  it('weather省略時はundefined', () => {
+    expect(parseStage(validRaw()).weather).toBeUndefined();
+  });
+  it('未知のweatherはフィールド名入りのエラーで弾く', () => {
+    const raw = validRaw();
+    raw.weather = 'snow';
+    expect(() => parseStage(raw)).toThrow(/weather/);
   });
 });

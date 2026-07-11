@@ -37,6 +37,13 @@ const PLATFORM_POOLS: Record<string, readonly string[]> = {
     'platform-wall-0.png',
     'platform-wall-1.png',
   ],
+  // 荒寺(S3): 朽ちた瓦塀+岩棚(雲はS2の顔なので出さない)
+  stage3_temple: [
+    'platform-wall-0.png',
+    'platform-wall-1.png',
+    'platform-rock-0.png',
+    'platform-rock-2.png',
+  ],
 };
 const DEFAULT_PLATFORM_POOL = PLATFORM_POOLS.stage1_bamboo;
 const LANTERN_HEIGHT = 130; // 仮表示・画像共通の灯籠の高さ

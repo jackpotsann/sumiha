@@ -284,6 +284,8 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 # ステージ2「渓谷」の遠景(D-11)。bg-farと同じ縁ぼかし+シームレス化。
 # -02(岩肌の描線が細かい版)をお試し採用(達也さん 2026-07-11)。-01は予備
 [InkCut]::Process("$raw\stage2-bg-far-02.png", "$stage\bg-far2.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 0, 150, 400)
+# ステージ3「荒寺」の遠景(D-16)。-04(中距離・霧多め)採用、-02(暗いシルエット)が第二候補で他は予備
+[InkCut]::Process("$raw\stage3-bg-far-04.png", "$stage\bg-far3.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 0, 180, 400)
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-0.png", 0.00, 0.50)
 [InkCut]::Process("$raw\stage-bamboo-mid-01.png", "$stage\bamboo-mid-1.png", 0.50, 1.00)
 [InkCut]::Process("$raw\stage-lantern-off-01.png", "$stage\lantern.png", 0.30, 0.70, 0.10, 0.90, $false)
@@ -357,6 +359,9 @@ if (Test-Path "$raw\ui-stage-name-01.png") {
 }
 if (Test-Path "$raw\ui-stage-name-02.png") {
   [InkCut]::Process("$raw\ui-stage-name-02.png", "$ui\stage-name-1.png", 0.0, 1.0)
+}
+if (Test-Path "$raw\ui-stage-name-03.png") {
+  [InkCut]::Process("$raw\ui-stage-name-03.png", "$ui\stage-name-2.png", 0.0, 1.0)
 }
 if (Test-Path "$raw\ui-ending-word-01.png") {
   [InkCut]::Process("$raw\ui-ending-word-01.png", "$ui\ending-word.png", 0.0, 1.0)

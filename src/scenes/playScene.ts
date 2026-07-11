@@ -28,6 +28,7 @@ import { PlayerSpriteView } from '../entities/playerSpriteView';
 import { BrushStrokeView } from '../ink/brushRender';
 import { buildStroke } from '../ink/brushStroke';
 import { InkSplatterSystem } from '../ink/inkSplatter';
+import { InkRainLayer } from '../ink/inkRain';
 import { InkSplatterView } from '../ink/inkSplatterView';
 import { InkStainLayer } from '../ink/inkStain';
 import { MiswriteView } from '../ink/miswriteView';
@@ -189,6 +190,7 @@ export class PlayScene implements Scene {
   private readonly camera = new Camera();
   private readonly parallax: ParallaxView; // 遠景・中景(カメラより遅く動く)
   private readonly terrain: TerrainView; // 地形+灯籠の見た目(判定はstageData側)
+  private readonly rain: InkRainLayer | null; // 墨の雨(weatherを持つステージのみ)
   private readonly player: Player;
   private readonly playerSprite = new PlayerSpriteView();
   private readonly splatter = new InkSplatterSystem(SPLATTER_CAPACITY, SPLATTER_SEED);
@@ -260,6 +262,8 @@ export class PlayScene implements Scene {
     this.stains = new InkStainLayer(renderer, this.stageData.width, LOGICAL_HEIGHT);
     this.parallax = new ParallaxView(this.stageData);
     this.terrain = new TerrainView(this.stageData);
+    // 墨の雨(SPEC 6.5): weatherを持つステージだけ生成
+    this.rain = this.stageData.weather === 'ink_rain' ? new InkRainLayer() : null;
   }
 
   enter(): void {
@@ -279,9 +283,10 @@ export class PlayScene implements Scene {
       this.hitboxOverlay,
     );
     // パララックス背景はworldより奥(カメラより遅く動くのでworldの外に置く)
+    this.container.addChild(this.parallax.view, this.world);
+    // 墨の雨は世界の手前・HUDの奥(画面全体に降らせる)
+    if (this.rain) this.container.addChild(this.rain.view);
     this.container.addChild(
-      this.parallax.view,
-      this.world,
       frame,
       this.chargeGauge.view,
       this.hpHud.view,
@@ -651,6 +656,7 @@ export class PlayScene implements Scene {
     this.world.position.set(-this.camera.x + shakeX, shakeY);
     this.parallax.sync(this.camera.x);
     this.terrain.sync(this.playerCenterX(), dt); // 灯籠: 触れたら点灯(以後消えない)
+    this.rain?.update(dt, this.camera.x); // 墨の雨(ポーズ中はupdate自体が止まる)
 
     // 描画への反映
     this.uiTime += dt;
@@ -720,6 +726,7 @@ export class PlayScene implements Scene {
     this.playerSprite.destroy();
     this.parallax.destroy();
     this.terrain.destroy();
+    this.rain?.destroy();
     this.chargeGauge.destroy();
     this.hpHud.destroy();
     this.livesHud.destroy();

@@ -53,14 +53,22 @@ const STAGE2_DECO: readonly DecoEntry[] = [
   { file: 'deco-rock-0.png', heightRatio: 0.24 },
   { file: 'deco-pagoda-1.png', heightRatio: 0.36 },
 ];
+// 荒寺(S3): 石塔と岩で廃墟の気配(滝・竹はS1/S2の顔なので出さない)
+const STAGE3_DECO: readonly DecoEntry[] = [
+  { file: 'deco-pagoda-0.png', heightRatio: 0.34 },
+  { file: 'deco-pagoda-1.png', heightRatio: 0.4 },
+  { file: 'deco-rock-0.png', heightRatio: 0.24 },
+];
 const DECO_POOLS: Record<string, readonly DecoEntry[]> = {
   stage1_bamboo: STAGE1_DECO,
   stage2_gorge: STAGE2_DECO,
+  stage3_temple: STAGE3_DECO,
 };
-// 遠景タイル(D-1/D-11)。ステージidで切り替え
+// 遠景タイル(D-1/D-11/D-16)。ステージidで切り替え
 const FAR_FILES: Record<string, string> = {
   stage1_bamboo: 'bg-far.png',
   stage2_gorge: 'bg-far2.png',
+  stage3_temple: 'bg-far3.png',
 };
 
 // 空の雲(D-7)と霧の帯(D-6d改)。どちらもスクロールが遅い層なので、ワールド座標では

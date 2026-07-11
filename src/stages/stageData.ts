@@ -39,6 +39,9 @@ export interface StageTrigger {
   type: 'stage_clear';
 }
 
+/** 天候演出の種類(SPEC 6.5)。描画層(playScene)が解釈し、ロジックには影響しない */
+export type StageWeather = 'ink_rain';
+
 export interface StageData {
   id: string;
   name: string;
@@ -49,6 +52,7 @@ export interface StageData {
   triggers: StageTrigger[];
   /** 最も幅の広いground足場の上面。飛沫の落着面・接地のフォールバックに使う */
   baseGroundY: number;
+  weather?: StageWeather;
 }
 
 const ENEMY_KINDS: readonly EnemyKind[] = ['ashigaru', 'crow', 'yari', 'oni'];
@@ -196,6 +200,12 @@ export function parseStage(raw: unknown): StageData {
 
   validateReachability(platforms);
 
+  let weather: StageWeather | undefined;
+  if (r.weather !== undefined) {
+    if (r.weather !== 'ink_rain') fail('stage.weather', `が未知の値です: ${String(r.weather)}`);
+    weather = r.weather;
+  }
+
   return {
     id: asNonEmptyString(r.id, 'stage.id'),
     name: asNonEmptyString(r.name, 'stage.name'),
@@ -205,6 +215,7 @@ export function parseStage(raw: unknown): StageData {
     props,
     triggers,
     baseGroundY: widest.y,
+    weather,
   };
 }
 
