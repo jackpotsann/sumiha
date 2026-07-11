@@ -27,6 +27,7 @@ export class DebugPanel {
   private root: HTMLDivElement;
   private fpsLabel: HTMLDivElement;
   private visible = false;
+  private readonly stageButtons: HTMLButtonElement[] = [];
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -57,23 +58,51 @@ export class DebugPanel {
     parent.appendChild(this.root);
   }
 
-  /** ステージ選択(CLAUDE.mdのパネル要件)。選ぶとplaySceneが拾って切り替える */
+  /**
+   * ステージ選択(CLAUDEmdのパネル要件)。押すだけのボタン式 —
+   * ドロップダウンは「表示中と同じ項目を選び直せない」うえ小さくて触りにくかった
+   * (達也さん指摘 2026-07-11)。現在のステージは濃く表示する。
+   */
   private buildStageSelect(): HTMLElement {
-    const row = document.createElement('label');
-    row.style.display = 'block';
+    const row = document.createElement('div');
     row.style.marginTop = '8px';
-    row.textContent = 'ステージ ';
-    const sel = document.createElement('select');
-    for (const name of STAGE_NAMES) {
-      const opt = document.createElement('option');
-      opt.textContent = name;
-      sel.appendChild(opt);
-    }
-    sel.addEventListener('change', () => {
-      stageRequest.index = sel.selectedIndex;
+    const caption = document.createElement('div');
+    caption.textContent = 'ステージ切替:';
+    row.appendChild(caption);
+    STAGE_NAMES.forEach((name, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = name;
+      btn.setAttribute(
+        'style',
+        [
+          'margin:4px 6px 0 0',
+          'padding:6px 12px',
+          'font:12px monospace',
+          'border-radius:4px',
+          'border:1px solid #f5f0e6',
+          'background:transparent',
+          'color:#f5f0e6',
+          'cursor:pointer',
+        ].join(';'),
+      );
+      btn.addEventListener('click', () => {
+        stageRequest.index = i;
+      });
+      this.stageButtons.push(btn);
+      row.appendChild(btn);
     });
-    row.appendChild(sel);
     return row;
+  }
+
+  /** 現在ステージのボタンを濃く表示する(毎フレームのsetFpsから呼ばれる) */
+  private refreshStageButtons(): void {
+    this.stageButtons.forEach((btn, i) => {
+      const current = i === stageRequest.current;
+      btn.style.background = current ? '#f5f0e6' : 'transparent';
+      btn.style.color = current ? '#1a1a1a' : '#f5f0e6';
+      btn.style.fontWeight = current ? 'bold' : 'normal';
+    });
   }
 
   private buildCheckbox(key: keyof typeof debugFlags, label: string): HTMLElement {
@@ -133,6 +162,7 @@ export class DebugPanel {
   setFps(fps: number): void {
     if (!this.visible) return;
     this.fpsLabel.textContent = `FPS: ${fps.toFixed(1)}`;
+    this.refreshStageButtons();
   }
 }
 

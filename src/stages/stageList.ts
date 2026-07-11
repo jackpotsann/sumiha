@@ -14,5 +14,6 @@ export function nextStageIndex(current: number): number {
   return (current + 1) % STAGE_JSONS.length;
 }
 
-/** デバッグパネルからのステージ切替リクエスト(playSceneが消費してnullへ戻す) */
-export const stageRequest = { index: null as number | null };
+/** デバッグパネルからのステージ切替リクエスト(playSceneが消費してnullへ戻す)。
+ * current は現在プレイ中のステージ(PlayScene起動時に更新。パネルのハイライト用) */
+export const stageRequest = { index: null as number | null, current: 0 };

@@ -243,6 +243,7 @@ export class PlayScene implements Scene {
     // ステージJSONは信用せず起動時に検証(不正ならここで明示エラー)
     this.stageData = parseStage(STAGE_JSONS[this.stageIndex]);
     this.currentPlatforms = this.stageData.platforms;
+    stageRequest.current = this.stageIndex; // デバッグパネルの現在地ハイライト用
     this.spawnFired = this.stageData.spawns.map(() => false);
     this.player = new Player(PLAYER_START_X, groundYAt(this.stageData, PLAYER_START_X) - 80);
     this.checkpointCenterX = PLAYER_START_X + this.player.width / 2;
