@@ -37,7 +37,7 @@ export class DebugPanel {
     this.root.style.display = 'none';
 
     const title = document.createElement('div');
-    title.textContent = '墨刃 デバッグ (F1で閉じる)';
+    title.textContent = '墨刃 デバッグ (F1/Bで閉じる)';
     title.style.fontWeight = 'bold';
     title.style.marginBottom = '6px';
     this.root.appendChild(title);
@@ -172,10 +172,12 @@ export class DebugPanel {
   }
 }
 
-/** F1キーと3本指タップをパネル開閉に接続する */
+/** F1キー(補助: Bキー)と3本指タップをパネル開閉に接続する */
 export function attachDebugToggles(target: Window, panel: DebugPanel): void {
   target.addEventListener('keydown', (e) => {
-    if (e.code === 'F1') {
+    // B は補助トグル(SPEC 6.1 v1.5.1): FnメディアキーやEdgeアプリモードで
+    // F1 がページに届かない環境向け
+    if (e.code === 'F1' || e.code === 'KeyB') {
       e.preventDefault(); // ブラウザのヘルプを抑止
       panel.toggle();
     }
