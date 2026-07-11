@@ -80,12 +80,15 @@ export interface DebugFlags {
   invincible: boolean;
   /** チェックすると竹槍兵が1体湧く(S2実装前の動作確認用。消費後に自動で戻る) */
   spawnYari: boolean;
+  /** チェックすると濃墨鬼が1体湧く(S3実装前の動作確認用。消費後に自動で戻る) */
+  spawnOni: boolean;
 }
 
 export const debugFlags: DebugFlags = {
   showHitboxes: false,
   invincible: false,
   spawnYari: false,
+  spawnOni: false,
 };
 
 export interface TuningSliderDef {

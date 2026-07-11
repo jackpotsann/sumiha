@@ -3,7 +3,7 @@
 // 数値はPhase 1の暫定値。SPEC 6.1の調整対象ではないため定数(昇格は相談の上)。
 import type { Rect } from '../core/aabb';
 
-export type EnemyKind = 'ashigaru' | 'crow' | 'yari';
+export type EnemyKind = 'ashigaru' | 'crow' | 'yari' | 'oni';
 export type EnemyState = 'spawning' | 'active' | 'dying' | 'gone';
 
 export const SPAWN_DURATION = 0.6; // SPEC 5.5: 雫→墨だまり→シルエット
@@ -32,6 +32,19 @@ const YARI_ATTACK = {
   spearHeight: 0.62, // 槍の高さ(足元から体高のこの割合が判定の中心)
 };
 export type YariAction = 'keep' | 'windup' | 'thrust' | 'cooldown';
+
+// 濃墨鬼(SPEC 6.4: 濃い墨塊。遅いが高HP、範囲薙ぎ払い。一閃が有効。S3〜)
+// のっそり近づき、大きく振りかぶってから前方を薙ぎ払う。行動は墨足軽と同じ型
+// (walk/raise/slash/cooldown)を使い、数値と「その場で振る」点だけ異なる
+const ONI = { hp: 8, speed: 40, w: 92, h: 128 };
+const ONI_ATTACK = {
+  range: 150, // この間合いで振りかぶりに入る
+  windup: 0.6, // 予備動作(大きく見える=よけ時間)
+  sweep: 0.25, // 薙ぎ払いの振り抜き(attackHitboxが生きる)
+  cooldown: 1.4, // 大きな隙(反撃チャンス)
+  reach: 165, // 薙ぎ判定の前方リーチ
+  height: 120, // 薙ぎ判定の高さ(地面から)
+};
 
 // 飛墨(SPEC 6.4: 波状飛行、急降下攻撃)
 const CROW = {
@@ -79,6 +92,8 @@ export class Enemy {
   private stunTimer = 0; // 怯み(パリィ成功で付与)。正の間は行動しない
   /** 竹槍兵が今フレーム歩いたか(描画のポーズ切り替え用) */
   isStepping = false;
+  /** 濃墨鬼の滴り演出の間隔管理(SPEC 5.7: 常時墨が滴り跡に染みが育つ)。playSceneが使う */
+  dripTimer = 0;
 
   constructor(kind: EnemyKind, x: number, groundY: number) {
     this.kind = kind;
@@ -91,6 +106,11 @@ export class Enemy {
       this.w = YARI.w;
       this.h = YARI.h;
       this.hp = YARI.hp;
+      this.y = groundY;
+    } else if (kind === 'oni') {
+      this.w = ONI.w;
+      this.h = ONI.h;
+      this.hp = ONI.hp;
       this.y = groundY;
     } else {
       this.w = CROW.w;
@@ -117,6 +137,7 @@ export class Enemy {
         }
         if (this.kind === 'ashigaru') this.updateAshigaru(dt, ctx);
         else if (this.kind === 'yari') this.updateYari(dt, ctx);
+        else if (this.kind === 'oni') this.updateOni(dt, ctx);
         else this.updateCrow(dt, ctx);
         break;
       case 'dying':
@@ -132,8 +153,8 @@ export class Enemy {
     return this.crowMode;
   }
 
-  /** 墨足軽の行動(描画がポーズを切り替えるために公開) */
-  get ashigaruAction(): AshigaruAction {
+  /** 近接勢(墨足軽・濃墨鬼)の行動(描画がポーズを切り替えるために公開) */
+  get meleeAction(): AshigaruAction {
     return this.action;
   }
 
@@ -143,21 +164,28 @@ export class Enemy {
   }
 
   /**
-   * 突き中の槍の当たり判定(体の前面から前方へ伸びる細長い矩形)。
-   * 突き以外・非活動中は null。本体の接触判定(hitbox)とは別に重ねて使う。
+   * 攻撃の当たり判定(竹槍兵の突き・濃墨鬼の薙ぎ払い)。攻撃の瞬間以外・非活動中は
+   * null。本体の接触判定(hitbox)とは別に重ねて使う。
    */
-  spearHitbox(): Rect | null {
-    if (this.state !== 'active' || this.kind !== 'yari' || this.yariState !== 'thrust') {
-      return null;
+  attackHitbox(): Rect | null {
+    if (this.state !== 'active') return null;
+    if (this.kind === 'yari' && this.yariState === 'thrust') {
+      const front =
+        this.facing > 0 ? this.x + this.w / 2 : this.x - this.w / 2 - YARI_ATTACK.spearReach;
+      const centerY = this.y - this.h * YARI_ATTACK.spearHeight;
+      return {
+        x: front,
+        y: centerY - YARI_ATTACK.spearThickness / 2,
+        w: YARI_ATTACK.spearReach,
+        h: YARI_ATTACK.spearThickness,
+      };
     }
-    const front = this.facing > 0 ? this.x + this.w / 2 : this.x - this.w / 2 - YARI_ATTACK.spearReach;
-    const centerY = this.y - this.h * YARI_ATTACK.spearHeight;
-    return {
-      x: front,
-      y: centerY - YARI_ATTACK.spearThickness / 2,
-      w: YARI_ATTACK.spearReach,
-      h: YARI_ATTACK.spearThickness,
-    };
+    if (this.kind === 'oni' && this.action === 'slash') {
+      const front =
+        this.facing > 0 ? this.x + this.w * 0.2 : this.x - this.w * 0.2 - ONI_ATTACK.reach;
+      return { x: front, y: this.y - ONI_ATTACK.height, w: ONI_ATTACK.reach, h: ONI_ATTACK.height };
+    }
+    return null;
   }
 
   /** 本体の当たり判定(接触ダメージ・被斬撃の両方に使う)。活動中のみ */
@@ -179,7 +207,9 @@ export class Enemy {
     if (this.state !== 'active') return;
     this.stunTimer = Math.max(this.stunTimer, seconds);
     if (this.kind === 'yari' && this.yariState === 'thrust') this.setYariState('cooldown');
-    if (this.kind === 'ashigaru' && this.action === 'slash') this.setAction('cooldown');
+    if ((this.kind === 'ashigaru' || this.kind === 'oni') && this.action === 'slash') {
+      this.setAction('cooldown');
+    }
   }
 
   /** 斬られた。死んだら true(撃破演出へ) */
@@ -255,11 +285,32 @@ export class Enemy {
       // 引き絞り(予備動作): 立ち止まる=プレイヤーが回避を読める時間
       if (this.actionTime >= YARI_ATTACK.windup) this.setYariState('thrust');
     } else if (this.yariState === 'thrust') {
-      // 突き: 前へ鋭く踏み込む(槍判定 spearHitbox が生きる)
+      // 突き: 前へ鋭く踏み込む(槍判定 attackHitbox が生きる)
       this.x += this.facing * YARI_ATTACK.lungeSpeed * dt;
       if (this.actionTime >= YARI_ATTACK.thrust) this.setYariState('cooldown');
     } else if (this.actionTime >= YARI_ATTACK.cooldown) {
       this.setYariState('keep');
+    }
+    this.y = ctx.groundY;
+  }
+
+  private updateOni(dt: number, ctx: EnemyCtx): void {
+    this.actionTime += dt;
+    const dx = ctx.playerX - this.x;
+    if (this.action === 'walk') {
+      // のっそり直進。間合いに入ったら大きく振りかぶる
+      const dir = dx >= 0 ? 1 : -1;
+      this.facing = dir;
+      this.x += dir * ONI.speed * dt;
+      if (Math.abs(dx) < ONI_ATTACK.range) this.setAction('raise');
+    } else if (this.action === 'raise') {
+      // 予備動作: 大きく見える=プレイヤーがよける・パリィする時間
+      if (this.actionTime >= ONI_ATTACK.windup) this.setAction('slash');
+    } else if (this.action === 'slash') {
+      // 薙ぎ払い: その場で振り抜く(判定は attackHitbox。踏み込まない)
+      if (this.actionTime >= ONI_ATTACK.sweep) this.setAction('cooldown');
+    } else if (this.actionTime >= ONI_ATTACK.cooldown) {
+      this.setAction('walk');
     }
     this.y = ctx.groundY;
   }

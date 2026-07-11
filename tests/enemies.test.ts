@@ -105,11 +105,11 @@ describe('墨足軽の攻撃サイクル(SPEC 6.4 v1.3.3)', () => {
     advance(e, SPAWN_DURATION + FIXED_DT);
     expect(e.state).toBe('active');
     e.update(FIXED_DT, ctx());
-    expect(e.ashigaruAction).toBe('raise');
+    expect(e.meleeAction).toBe('raise');
     advance(e, 0.3); // 振りかぶり0.28sが明ける
-    expect(e.ashigaruAction).toBe('slash');
+    expect(e.meleeAction).toBe('slash');
     advance(e, 0.25); // 斬りかかり0.22sが明ける
-    expect(e.ashigaruAction).toBe('cooldown');
+    expect(e.meleeAction).toBe('cooldown');
   });
 });
 
@@ -135,7 +135,7 @@ describe('竹槍兵(SPEC 6.4: 間合いを取り突き)', () => {
     expect(e.yariAction).toBe('keep');
     advance(e, 0.55); // keepBeforeAttack 0.5s
     expect(e.yariAction).toBe('windup');
-    expect(e.spearHitbox()).toBeNull(); // 予備動作中は槍判定なし
+    expect(e.attackHitbox()).toBeNull(); // 予備動作中は槍判定なし
     advance(e, 0.55); // windup 0.5s
     expect(e.yariAction).toBe('thrust');
     advance(e, 0.25); // thrust 0.22s
@@ -149,7 +149,7 @@ describe('竹槍兵(SPEC 6.4: 間合いを取り突き)', () => {
     advance(e, SPAWN_DURATION + FIXED_DT);
     advance(e, 0.55 + 0.55); // 溜め→引き絞りを終えて突きへ
     expect(e.yariAction).toBe('thrust');
-    const spear = e.spearHitbox();
+    const spear = e.attackHitbox();
     expect(spear).not.toBeNull();
     // 左向き(プレイヤーは左)なので槍は体より左へ伸びる
     expect(spear!.x + spear!.w).toBeLessThanOrEqual(e.x - e.w / 2 + 1);
@@ -161,10 +161,10 @@ describe('竹槍兵(SPEC 6.4: 間合いを取り突き)', () => {
   it('突き以外(構え・隙)では槍判定がない', () => {
     const e = new Enemy('yari', 410, GROUND_Y);
     advance(e, SPAWN_DURATION + FIXED_DT);
-    expect(e.spearHitbox()).toBeNull(); // keep
+    expect(e.attackHitbox()).toBeNull(); // keep
     advance(e, 0.55 + 0.55 + 0.25); // cooldownまで進める
     expect(e.yariAction).toBe('cooldown');
-    expect(e.spearHitbox()).toBeNull();
+    expect(e.attackHitbox()).toBeNull();
   });
 });
 
@@ -189,9 +189,57 @@ describe('怯み(SPEC 6.2: パリィ成功で敵怯み+反撃確定)', () => {
     advance(e, SPAWN_DURATION + FIXED_DT);
     advance(e, 0.55 + 0.55); // 突きへ
     expect(e.yariAction).toBe('thrust');
-    expect(e.spearHitbox()).not.toBeNull();
+    expect(e.attackHitbox()).not.toBeNull();
     e.stun(1.0);
-    expect(e.spearHitbox()).toBeNull(); // 突きが中断される
+    expect(e.attackHitbox()).toBeNull(); // 突きが中断される
     expect(e.yariAction).toBe('cooldown');
+  });
+});
+
+describe('濃墨鬼(SPEC 6.4: 遅いが高HP、範囲薙ぎ払い)', () => {
+  it('のっそり近づき、間合いで振りかぶり→薙ぎ→大きな隙のサイクル', () => {
+    const e = new Enemy('oni', 800, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    const x0 = e.x;
+    advance(e, 0.5, ctx({ playerX: 200 }));
+    expect(e.x).toBeLessThan(x0); // 接近(遅い)
+    expect(x0 - e.x).toBeLessThan(30); // 速度40なので0.5sで20px程度
+    // 十分な時間で間合い(150px)の縁まで到達し、それ以上は詰めない(攻撃サイクルへ)
+    advance(e, 20, ctx({ playerX: 200 }));
+    expect(e.x).toBeLessThanOrEqual(200 + 150 + 1);
+    expect(e.x).toBeGreaterThan(200); // 通り過ぎない
+  });
+
+  it('薙ぎ払いの瞬間だけ前方に判定が出る(予備動作・隙は判定なし)', () => {
+    const e = new Enemy('oni', 340, GROUND_Y); // 距離140 < 150で即振りかぶり
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    e.update(FIXED_DT, ctx({ playerX: 200 }));
+    expect(e.meleeAction).toBe('raise');
+    expect(e.attackHitbox()).toBeNull(); // 予備動作中は判定なし
+    advance(e, 0.62, ctx({ playerX: 200 })); // 振りかぶり0.6sが明ける
+    expect(e.meleeAction).toBe('slash');
+    const atk = e.attackHitbox();
+    expect(atk).not.toBeNull();
+    expect(atk!.x + atk!.w).toBeLessThanOrEqual(e.x); // 左向きなので前方=左へ伸びる
+    advance(e, 0.3, ctx({ playerX: 200 })); // 薙ぎ0.25sが明ける
+    expect(e.meleeAction).toBe('cooldown');
+    expect(e.attackHitbox()).toBeNull();
+  });
+
+  it('HP8: 一閃級のダメージを重ねないと沈まない高耐久', () => {
+    const e = new Enemy('oni', 800, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    for (let i = 0; i < 3; i++) expect(e.applyHit(2)).toBe(false); // 2×3=6ではまだ
+    expect(e.applyHit(2)).toBe(true); // 8で撃破
+  });
+
+  it('薙ぎ払いは怯み(パリィ)で中断される', () => {
+    const e = new Enemy('oni', 340, GROUND_Y);
+    advance(e, SPAWN_DURATION + FIXED_DT);
+    advance(e, 0.65, ctx({ playerX: 200 })); // slashへ
+    expect(e.meleeAction).toBe('slash');
+    e.stun(1.0);
+    expect(e.meleeAction).toBe('cooldown');
+    expect(e.attackHitbox()).toBeNull();
   });
 });

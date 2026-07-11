@@ -51,6 +51,7 @@ export class DebugPanel {
     this.root.appendChild(this.buildCheckbox('showHitboxes', '当たり判定を表示'));
     this.root.appendChild(this.buildCheckbox('invincible', '無敵'));
     this.root.appendChild(this.buildCheckbox('spawnYari', '竹槍兵を湧かせる(入れ直すたび1体)'));
+    this.root.appendChild(this.buildCheckbox('spawnOni', '濃墨鬼を湧かせる(入れ直すたび1体)'));
     this.root.appendChild(this.buildStageSelect());
 
     parent.appendChild(this.root);

@@ -13,14 +13,15 @@ const PUDDLE_END = 0.4;
 const DROP_START_HEIGHT = 90;
 
 // 種類ごとの見た目の大きさ(論理px)。敵の強さ・格に応じてここで差を付ける
-const VISUAL_HEIGHT: Record<EnemyKind, number> = { ashigaru: 95, crow: 64, yari: 102 };
+const VISUAL_HEIGHT: Record<EnemyKind, number> = { ashigaru: 95, crow: 64, yari: 102, oni: 152 };
 // 元画像の向き(-1=左向き, 1=右向き)。シートごとに揺れるため種類単位で補正
-const BASE_FACING: Record<EnemyKind, -1 | 1> = { ashigaru: -1, crow: 1, yari: 1 };
+const BASE_FACING: Record<EnemyKind, -1 | 1> = { ashigaru: -1, crow: 1, yari: 1, oni: -1 };
 // スケールの基準ポーズ(ポーズごとに画像高さが違うため、種類ごとに固定の基準で正規化)
 const REF_POSE: Record<EnemyKind, string> = {
   ashigaru: 'ashigaru-walk',
   crow: 'crow-mid',
   yari: 'yari-idle',
+  oni: 'oni-walk',
 };
 
 /** 出現の立ち上がり: 少し行き過ぎてから戻る(墨だまりから「にゅっ」と生える感) */
@@ -43,6 +44,10 @@ const FILES = [
   'yari-walk',
   'yari-windup',
   'yari-thrust',
+  'oni-idle',
+  'oni-walk',
+  'oni-raise',
+  'oni-sweep',
 ];
 
 // テクスチャは全EnemyViewで共有(最初のビュー生成時に1回だけロード)
@@ -119,11 +124,19 @@ export class EnemyView {
     const e = this.enemy;
     if (e.kind === 'ashigaru') {
       if (e.state === 'spawning') return 'ashigaru-idle';
-      const a = e.ashigaruAction;
+      const a = e.meleeAction;
       if (a === 'raise') return 'ashigaru-raise';
       if (a === 'slash') return 'ashigaru-slash';
       if (a === 'cooldown') return 'ashigaru-idle'; // 斬った後の隙
       return 'ashigaru-walk';
+    }
+    if (e.kind === 'oni') {
+      if (e.state === 'spawning') return 'oni-idle';
+      const a = e.meleeAction;
+      if (a === 'raise') return 'oni-raise';
+      if (a === 'slash') return 'oni-sweep';
+      if (a === 'cooldown') return 'oni-idle'; // 薙いだ後の隙
+      return 'oni-walk';
     }
     if (e.kind === 'yari') {
       if (e.state === 'spawning') return 'yari-idle';

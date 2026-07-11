@@ -51,7 +51,7 @@ export interface StageData {
   baseGroundY: number;
 }
 
-const ENEMY_KINDS: readonly EnemyKind[] = ['ashigaru', 'crow', 'yari'];
+const ENEMY_KINDS: readonly EnemyKind[] = ['ashigaru', 'crow', 'yari', 'oni'];
 
 // floating足場の到達可能性チェック。現tuning(gravity 2700 / jumpVelocity 750)の
 // ジャンプ最大高さは約98px。tuningを大きく変えたらここも見直すこと。

@@ -61,7 +61,14 @@ const SPAWN_GROUP_SPACING = 70; // count>1のとき横に並べる間隔(SPEC 6.
 const CROW_TRAIL_INTERVAL = 0.12; // 飛行軌跡の飛沫間隔(SPEC 5.7)
 
 // 撃破時の飛沫量スケール(敵の強さに応じて派手に)。新しい敵はここに追加する
-const DEATH_SPLATTER_SCALE: Record<EnemyKind, number> = { ashigaru: 1.2, crow: 0.8, yari: 1.2 };
+const DEATH_SPLATTER_SCALE: Record<EnemyKind, number> = {
+  ashigaru: 1.2,
+  crow: 0.8,
+  yari: 1.2,
+  oni: 1.8, // 大物は派手に散る
+};
+// 濃墨鬼の固有演出(SPEC 5.7): 輪郭から常時墨が滴り、立ち位置・歩行跡に染みが育つ
+const ONI_DRIP_INTERVAL = 0.45;
 
 // パリィ(SPEC 6.2/6.3)。受付・硬直はFSM側の定数、ここは演出と怯み
 const PARRY_ENEMY_STUN_SEC = 1.0; // 成功で敵怯み(反撃確定)
@@ -509,10 +516,14 @@ export class PlayScene implements Scene {
       this.updateCombat();
       // 死亡中は増援を止める(復活直後に敵が密集するのを防ぐ)
       if (this.fsm.state !== 'dead') this.updateStageSpawns();
-      // デバッグ: パネルのチェックで竹槍兵を1体湧かせる(S2実装前の動作確認用)
+      // デバッグ: パネルのチェックで竹槍兵/濃墨鬼を1体湧かせる(未登場ステージでの動作確認用)
       if (debugFlags.spawnYari) {
         debugFlags.spawnYari = false;
         this.spawnEnemy('yari', clamp(this.playerCenterX() + 420, 60, this.stageData.width - 60));
+      }
+      if (debugFlags.spawnOni) {
+        debugFlags.spawnOni = false;
+        this.spawnEnemy('oni', clamp(this.playerCenterX() + 420, 60, this.stageData.width - 60));
       }
       // デバッグ: パネルのステージ選択(CLAUDE.mdのパネル要件)
       if (stageRequest.index !== null) {
@@ -611,6 +622,22 @@ export class PlayScene implements Scene {
     for (const e of this.enemies) {
       // 接地面は敵ごとの位置で引く(SPEC 6.6: 地形は矩形リスト)
       e.update(dt, { playerX, playerY, groundY: groundYAt(this.stageData, e.x) });
+      // 濃墨鬼: 輪郭から墨が滴り、立ち位置・歩行跡に染みが育つ(SPEC 5.7の固有演出)
+      if (e.kind === 'oni' && e.state === 'active') {
+        e.dripTimer -= dt;
+        if (e.dripTimer <= 0) {
+          e.dripTimer = ONI_DRIP_INTERVAL;
+          this.stains.bake([
+            {
+              x: e.x + (Math.random() - 0.5) * e.w * 0.7,
+              y: groundYAt(this.stageData, e.x) + 4,
+              radius: 5 + Math.random() * 5,
+              vx: 0,
+              vy: 0,
+            },
+          ]);
+        }
+      }
       // 飛墨は飛行軌跡に小さな飛沫を点々と落とす(SPEC 5.7: 予兆の視覚化)
       if (e.kind === 'crow' && e.state === 'active') {
         e.trailTimer += dt;
@@ -689,9 +716,9 @@ export class PlayScene implements Scene {
       for (const e of this.enemies) {
         if (e.isStunned) continue; // 怯み中の敵は攻撃していない(パリィの反撃確定を保証)
         const hb = e.hitbox();
-        const spear = e.spearHitbox(); // 竹槍兵の突き(SPEC 6.4)。本体とは別判定
+        const atk = e.attackHitbox(); // 敵の攻撃判定(竹槍兵の突き・濃墨鬼の薙ぎ)。本体とは別
         const touched =
-          (hb !== null && aabbOverlap(pRect, hb)) || (spear !== null && aabbOverlap(pRect, spear));
+          (hb !== null && aabbOverlap(pRect, hb)) || (atk !== null && aabbOverlap(pRect, atk));
         if (!touched) continue;
         // パリィ受付中の接触は被弾ではなく「弾き」(SPEC 6.2: 成功で敵怯み+反撃確定)
         if (this.fsm.isParryActive) {
@@ -1100,9 +1127,9 @@ export class PlayScene implements Scene {
     for (const e of this.enemies) {
       const hb = e.hitbox();
       if (hb) g.rect(hb.x, hb.y, hb.w, hb.h).stroke({ width: 1, color: COLOR_SHU, alpha: 0.6 });
-      const spear = e.spearHitbox();
-      if (spear) {
-        g.rect(spear.x, spear.y, spear.w, spear.h).stroke({ width: 1, color: COLOR_SHU, alpha: 0.6 });
+      const atk = e.attackHitbox();
+      if (atk) {
+        g.rect(atk.x, atk.y, atk.w, atk.h).stroke({ width: 1, color: COLOR_SHU, alpha: 0.6 });
       }
     }
   }
