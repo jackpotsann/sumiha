@@ -237,17 +237,9 @@ export class PlayScene implements Scene {
   private readonly bossStrokeLayer = new Container(); // ボスの墨線(Gemini画像 D-27)
   private readonly bossStrokeTexs: { h?: Texture; v?: Texture; wave?: Texture; doom?: Texture } = {};
   private readonly bossStrokeSprites = new Map<BossStroke, Sprite>();
-  // ボス撃破演出(SPEC 6.4の締め、v1.5.8): 穂ほどけの飛沫→「終」書き上げ→落款→クリア
-  private bossDefeatFired = false; // dying移行時の飛沫+アセット先読みを一度だけ
-  private bossDefeatT = -1; // 消滅(gone)からの経過秒。-1=未開始
-  private bossDefeatTexs: { base?: Texture; last?: Texture; rakkan?: Texture } = {};
-  private bossDefeatView: Container | null = null;
-  private bossDefeatMask: Graphics | null = null; // 「終」の書き上げ(左→右)用
-  private bossDefeatLast: Sprite | null = null; // 最後の一画(遅れて入る)
-  private bossDefeatRakkan: Container | null = null;
-  private bossDefeatWordW = 0;
-  private bossDefeatLastDone = false;
-  private bossDefeatRakkanDone = false;
+  // 撃破時の穂ほどけ演出を一度だけ出すためのフラグ(v1.5.8改)。
+  // 「終」書き上げ+落款の演出は保留(達也さん判断 2026-07-12。実装はgit 2bcccc8に予備保存)
+  private bossDefeatFired = false;
   private readonly bossHpG = new Graphics(); // 筆形HPゲージ(HUD)
   private bossHitSwing = -1; // 1振り1ヒットの管理(敵と同じ方式)
   // 道中の小鐘(SPEC 6.5 v1.5.3): 斬ると波紋+周囲の敵が怯む
@@ -997,135 +989,8 @@ export class PlayScene implements Scene {
     this.boss = new KyohitsuBoss(this.stageData.width * 0.7, this.stageData.baseGroundY);
     this.bossView = new BossView(this.boss);
     if (attach) this.enemyLayer.addChild(this.bossView.view);
-    // 撃破演出の仕切り直し(dying中に獄墨等で死んだ場合の湧き直しに備える)
+    // 穂ほどけ演出の仕切り直し(dying中に獄墨等で死んだ場合の湧き直しに備える)
     this.bossDefeatFired = false;
-    this.bossDefeatT = -1;
-    this.bossDefeatLastDone = false;
-    this.bossDefeatRakkanDone = false;
-    this.bossDefeatView?.destroy();
-    this.bossDefeatView = null;
-    this.bossDefeatMask = null;
-    this.bossDefeatLast = null;
-    this.bossDefeatRakkan = null;
-  }
-
-  /** 撃破演出のアセット(「終」=goal-shu分割2枚と落款)。dying中(1秒)に先読みする */
-  private async loadBossDefeatArt(): Promise<void> {
-    const base = import.meta.env.BASE_URL;
-    const load = async (f: string): Promise<Texture | undefined> => {
-      try {
-        return await Assets.load<Texture>(`${base}art/ui/${f}`);
-      } catch {
-        return undefined; // 未生成は想定内(その部品を出さずに進める)
-      }
-    };
-    const [wordBase, wordLast, rakkan] = await Promise.all([
-      load('goal-shu-0.png'),
-      load('goal-shu-1.png'),
-      load('rakkan.png'),
-    ]);
-    this.bossDefeatTexs = { base: wordBase, last: wordLast, rakkan };
-  }
-
-  /** 撃破演出の舞台を組む: 画面中央の「終」(書き上げ用マスク付き)と落款(非表示で待機) */
-  private buildBossDefeatView(): void {
-    const { base, last, rakkan } = this.bossDefeatTexs;
-    const view = new Container();
-    const cx = LOGICAL_WIDTH / 2;
-    const cy = 320;
-    const wordH = 340;
-    if (base) {
-      const s = new Sprite(base);
-      s.anchor.set(0.5);
-      const sc = wordH / base.height;
-      s.scale.set(sc);
-      s.position.set(cx, cy);
-      this.bossDefeatWordW = base.width * sc;
-      const m = new Graphics();
-      s.mask = m;
-      view.addChild(s, m);
-      this.bossDefeatMask = m;
-    }
-    if (last && base) {
-      // 分割2枚は同じキャンバス寸法(SplitStrokes)なので、同じ配置で重なる
-      const s = new Sprite(last);
-      s.anchor.set(0.5);
-      s.scale.set(wordH / base.height);
-      s.position.set(cx, cy);
-      s.alpha = 0;
-      view.addChild(s);
-      this.bossDefeatLast = s;
-    }
-    if (rakkan) {
-      // タイトルの落款と同じ「バン」(和紙色の下地+朱)を右下へ
-      const size = 92;
-      const seal = new Container();
-      const back = new Graphics()
-        .roundRect(-size / 2, -size / 2, size, size, 8)
-        .fill({ color: COLOR_WASHI, alpha: 0.85 });
-      const s = new Sprite(rakkan);
-      s.anchor.set(0.5);
-      s.scale.set(size / rakkan.width);
-      seal.addChild(back, s);
-      seal.position.set(cx + this.bossDefeatWordW / 2 + 90, cy + wordH / 2 - 40);
-      seal.visible = false;
-      view.addChild(seal);
-      this.bossDefeatRakkan = seal;
-    }
-    this.container.addChild(view);
-    this.bossDefeatView = view;
-  }
-
-  /** 撃破演出の進行(消滅後、毎フレーム)。終わったら通常のクリア演出へ渡す */
-  private updateBossDefeat(dt: number): void {
-    const WRITE_SEC = 0.75; // 「終」の書き上げ(左→右)
-    const LAST_AT = 0.85; // 最後の一画が入る
-    const RAKKAN_AT = 1.35; // 落款「バン」
-    const CLEAR_AT = 2.4; // クリア演出へ
-    if (this.bossDefeatT < 0) {
-      this.bossDefeatT = 0;
-      this.buildBossDefeatView();
-    }
-    this.bossDefeatT += dt;
-    const t = this.bossDefeatT;
-    if (this.bossDefeatMask) {
-      const p = Math.min(1, t / WRITE_SEC);
-      const eased = 1 - (1 - p) * (1 - p); // 起筆が速く終筆で抜く
-      const cx = LOGICAL_WIDTH / 2;
-      const w = this.bossDefeatWordW + 40;
-      this.bossDefeatMask
-        .clear()
-        .rect(cx - w / 2, 320 - 170 - 20, w * eased, 340 + 40)
-        .fill(0xffffff);
-    }
-    if (this.bossDefeatLast) {
-      const p = Math.min(1, Math.max(0, (t - LAST_AT) / 0.15));
-      this.bossDefeatLast.alpha = p;
-      if (p >= 1 && !this.bossDefeatLastDone) {
-        this.bossDefeatLastDone = true;
-        playSlashSe(2, tuning); // 一画の払い
-      }
-    }
-    if (this.bossDefeatRakkan && t >= RAKKAN_AT) {
-      const p = Math.min(1, (t - RAKKAN_AT) / 0.18);
-      this.bossDefeatRakkan.visible = true;
-      this.bossDefeatRakkan.scale.set(1.9 - 0.9 * p * p); // 勢いよく落ちてくる(タイトルと同じ)
-      this.bossDefeatRakkan.alpha = 0.4 + 0.6 * p;
-      if (p >= 1 && !this.bossDefeatRakkanDone) {
-        this.bossDefeatRakkanDone = true;
-        this.hitstopTimer = tuning.hitstopNormalMs / 1000;
-        playSlashSe(3, tuning); // 着印の「バン」
-      }
-    }
-    if (t >= CLEAR_AT) {
-      // クリア演出(制圧の書)と重ならないよう舞台ごと引き上げる
-      this.bossDefeatView?.destroy();
-      this.bossDefeatView = null;
-      this.bossDefeatMask = null;
-      this.bossDefeatLast = null;
-      this.bossDefeatRakkan = null;
-      this.startClear();
-    }
   }
 
   /** ボス戦(v1.5.5 6a=形態1「書」): 墨線の予告→実体化、穂のパリィ、撃破でクリア */
@@ -1226,10 +1091,9 @@ export class PlayScene implements Scene {
         count: Math.round(tuning.splatterCount * 2.2),
         spread: 6,
       });
-      void this.loadBossDefeatArt(); // dyingの1秒で先読み
     }
     if (b.isGone) {
-      this.updateBossDefeat(dt); // 「終」書き上げ→落款→startClear()
+      this.startClear(); // 撃破(dying 1秒の間を置いて)→クリア演出
       return;
     }
     if (this.fsm.state === 'dead') return;
