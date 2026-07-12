@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-// GitHub Pages (https://jackpotsan.github.io/sumiha/) で配信するため、
+// GitHub Pages (https://jackpotsann.github.io/sumiha/) で配信するため、
 // ビルド時のみ base を '/sumiha/' にする。dev サーバーはルート配信のまま。
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/sumiha/' : '/',

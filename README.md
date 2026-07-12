@@ -2,7 +2,7 @@
 
 水墨画の世界を駆ける2D和風アクション。墨で描かれた敵を斬り、紙に飛沫を残しながら進む。
 
-**▶ 遊ぶ: https://jackpotsan.github.io/sumiha/**(PCブラウザ・キーボード推奨。スマホ対応は準備中)
+**▶ 遊ぶ: https://jackpotsann.github.io/sumiha/**(PCブラウザ・キーボード推奨。スマホ対応は準備中)
 
 ## 操作
 

@@ -1,5 +1,5 @@
 # GitHub Pages への自動デプロイ(mainへのpushごと)。
-# https://jackpotsan.github.io/sumiha/ で配信(vite.config.ts の base=/sumiha/ と対応)
+# https://jackpotsann.github.io/sumiha/ で配信(vite.config.ts の base=/sumiha/ と対応)
 name: deploy
 
 on:
