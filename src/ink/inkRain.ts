@@ -65,10 +65,42 @@ export class InkRainLayer {
   private boltTextures: Texture[] = []; // Gemini製の稲妻(D-25)。無い間はコード描画
   private boltSprite: Sprite | null = null;
 
-  constructor() {
+  private readonly rainOn: boolean;
+  private readonly autoStrike: boolean;
+
+  /** rain=false: 雨筋なし(稲妻のみ)。autoStrike=false: 間隔での自動発火なし(strike()で撃つ)。
+   * どちらもS4ボス戦「形態3の稲妻連動」用(SPEC v1.5.9)。省略時は従来のS3嵐と同じ */
+  constructor(opts: { rain?: boolean; autoStrike?: boolean } = {}) {
+    this.rainOn = opts.rain !== false;
+    this.autoStrike = opts.autoStrike !== false;
     this.view.addChild(this.g, this.fx);
     for (let i = 0; i < DROP_COUNT; i++) this.drops.push(newDrop());
     void this.loadBoltArt();
+  }
+
+  /** 稲妻を一撃落とす(閃光→残像→数秒の豪雨)。screenXを渡すとその近くに落ちる(ボス連動用) */
+  strike(screenX?: number): void {
+    this.strikeT = 0;
+    this.surgeT = SURGE_SEC;
+    const x = Math.min(
+      LOGICAL_WIDTH - MARGIN,
+      Math.max(MARGIN, screenX ?? MARGIN + Math.random() * (LOGICAL_WIDTH - MARGIN * 2)),
+    );
+    if (this.boltTextures.length > 0) {
+      // Gemini製の稲妻(D-25、達也さん指定 2026-07-12)
+      if (this.boltSprite) this.boltSprite.destroy();
+      const tex = this.boltTextures[Math.floor(Math.random() * this.boltTextures.length)];
+      const s = new Sprite(tex);
+      s.anchor.set(0.5, 0);
+      const sc = (LOGICAL_HEIGHT * 0.85) / tex.height;
+      s.scale.set(Math.random() < 0.5 ? -sc : sc, sc);
+      s.position.set(x, -6);
+      this.view.addChild(s);
+      this.boltSprite = s;
+      this.bolt = []; // コード描画の稲妻は使わない
+    } else {
+      this.makeBolt(x);
+    }
   }
 
   /** Gemini製の稲妻(D-25)。未生成は想定内(コード描画で動く) */
@@ -84,9 +116,9 @@ export class InkRainLayer {
   }
 
   /** 稲妻の折れ線を作る(上端から地面近くまでジグザグに降ろす) */
-  private makeBolt(): void {
+  private makeBolt(x0: number): void {
     this.bolt = [];
-    let x = MARGIN + Math.random() * (LOGICAL_WIDTH - MARGIN * 2);
+    let x = x0;
     for (let y = -10; y < LOGICAL_HEIGHT * 0.82; y += 46 + Math.random() * 40) {
       this.bolt.push({ x, y });
       x += (Math.random() - 0.5) * 130;
@@ -98,26 +130,13 @@ export class InkRainLayer {
     const dxCam = this.lastCameraX === null ? 0 : (cameraX - this.lastCameraX) * CAMERA_DRIFT;
     this.lastCameraX = cameraX;
 
-    // 墨の稲妻(嵐の間): 閃光→稲妻の残像→数秒の豪雨
-    this.nextStrike -= dt;
-    if (this.nextStrike <= 0) {
-      this.nextStrike = STRIKE_MIN_INTERVAL + Math.random() * STRIKE_RAND_INTERVAL;
-      this.strikeT = 0;
-      this.surgeT = SURGE_SEC;
-      if (this.boltTextures.length > 0) {
-        // Gemini製の稲妻(D-25、達也さん指定 2026-07-12)
-        if (this.boltSprite) this.boltSprite.destroy();
-        const tex = this.boltTextures[Math.floor(Math.random() * this.boltTextures.length)];
-        const s = new Sprite(tex);
-        s.anchor.set(0.5, 0);
-        const sc = (LOGICAL_HEIGHT * 0.85) / tex.height;
-        s.scale.set(Math.random() < 0.5 ? -sc : sc, sc);
-        s.position.set(MARGIN + Math.random() * (LOGICAL_WIDTH - MARGIN * 2), -6);
-        this.view.addChild(s);
-        this.boltSprite = s;
-        this.bolt = []; // コード描画の稲妻は使わない
-      } else {
-        this.makeBolt();
+    // 墨の稲妻(嵐の間): 閃光→稲妻の残像→数秒の豪雨。
+    // 自動発火はS3の嵐のみ(ボス連動モードはstrike()から撃つ)
+    if (this.autoStrike) {
+      this.nextStrike -= dt;
+      if (this.nextStrike <= 0) {
+        this.nextStrike = STRIKE_MIN_INTERVAL + Math.random() * STRIKE_RAND_INTERVAL;
+        this.strike();
       }
     }
     this.strikeT += dt;
@@ -140,6 +159,7 @@ export class InkRainLayer {
     }
     const m = this.surgeT > 0 ? SURGE_MULT : 1;
 
+    if (!this.rainOn) return; // 稲妻のみモード(S4ボス戦)は雨筋を描かない
     this.g.clear();
     for (const d of this.drops) {
       d.y += d.speed * m * COS_A * dt;

@@ -240,6 +240,7 @@ export class PlayScene implements Scene {
   // 撃破時の穂ほどけ演出を一度だけ出すためのフラグ(v1.5.8改)。
   // 「終」書き上げ+落款の演出は保留(達也さん判断 2026-07-12。実装はgit 2bcccc8に予備保存)
   private bossDefeatFired = false;
+  private bossPrevForm: 1 | 2 | 3 = 1; // 形態3移行の検出用(稲妻連動、SPEC v1.5.9)
   private readonly bossHpG = new Graphics(); // 筆形HPゲージ(HUD)
   private bossHitSwing = -1; // 1振り1ヒットの管理(敵と同じ方式)
   // 道中の小鐘(SPEC 6.5 v1.5.3): 斬ると波紋+周囲の敵が怯む
@@ -296,7 +297,13 @@ export class PlayScene implements Scene {
     // ボスステージは鐘楼を置かない(撃破クリアで鐘は使わない。達也さん指定 2026-07-12)
     this.terrain = new TerrainView(this.stageData, STAGE_INFO[this.stageIndex]?.goalKind !== 'boss');
     // 墨の雨(SPEC 6.5): weatherを持つステージだけ生成
-    this.rain = this.stageData.weather === 'ink_rain' ? new InkRainLayer() : null;
+    // ボス面は雨なしの稲妻のみ(形態3「狂」の攻撃と同期して撃つ。SPEC v1.5.9)
+    this.rain =
+      this.stageData.weather === 'ink_rain'
+        ? new InkRainLayer()
+        : STAGE_INFO[this.stageIndex]?.goalKind === 'boss'
+          ? new InkRainLayer({ rain: false, autoStrike: false })
+          : null;
     // 崩れる足場(SPEC 6.6 v1.5.3)
     const crumbleIdx = this.stageData.platforms
       .map((p, i) => (p.crumble ? i : -1))
@@ -991,6 +998,7 @@ export class PlayScene implements Scene {
     if (attach) this.enemyLayer.addChild(this.bossView.view);
     // 穂ほどけ演出の仕切り直し(dying中に獄墨等で死んだ場合の湧き直しに備える)
     this.bossDefeatFired = false;
+    this.bossPrevForm = 1;
   }
 
   /** ボス戦(v1.5.5 6a=形態1「書」): 墨線の予告→実体化、穂のパリィ、撃破でクリア */
@@ -1005,6 +1013,25 @@ export class PlayScene implements Scene {
       maxX: this.stageData.width - 40,
     });
     this.bossView.sync();
+
+    // 形態3「狂」の稲妻連動(SPEC v1.5.9、達也さん採用 2026-07-12): 移行の瞬間はボスの
+    // 頭上に、大払い/獄墨は実体化の瞬間に落とす(閃光が「当たり判定が出た」の合図)
+    if (this.rain) {
+      if (b.form === 3 && this.bossPrevForm !== 3) {
+        this.rain.strike(b.x - this.camera.x);
+      } else if (
+        b.form === 3 &&
+        b.strokes.some(
+          (s) =>
+            (s.kind === 'special' || s.kind === 'doom') &&
+            s.t >= STROKE_GUIDE_SEC &&
+            s.t - dt < STROKE_GUIDE_SEC,
+        )
+      ) {
+        this.rain.strike();
+      }
+    }
+    this.bossPrevForm = b.form;
 
     // 墨線: 予告=薄墨の明滅、実体=濃墨(SPEC 6.4「書いた線が実体化して襲う」)。
     // Gemini画像(D-27)が届いていれば伸縮して使い、無い種類は墨帯で描く
