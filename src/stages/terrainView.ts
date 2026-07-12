@@ -109,7 +109,12 @@ export class TerrainView {
   // 崩れる足場のビュー同期用(stage.platformsのインデックス→スプライト)
   private readonly floatSprites = new Map<number, { sprite: Container; baseX: number }>();
 
-  constructor(private readonly stage: StageData) {
+  // bellGoal=false: 鐘楼(goal-temple)を置かない(ボスステージ=撃破クリアで鐘は使わない。
+  // 達也さん指定 2026-07-12「本堂のゴール用の鐘はいらない」)
+  constructor(
+    private readonly stage: StageData,
+    private readonly bellGoal = true,
+  ) {
     this.buildLanterns();
     this.view.addChild(this.imageLayer, this.lanternLayer);
     void this.load();
@@ -162,7 +167,7 @@ export class TerrainView {
     // ゴールの寺(D-21)。stage_clearトリガーの位置に据える(未生成なら何も出ない)。
     // 薄墨部分から背景が透けて鐘が見づらいため、和紙色の不透明な下地を敷く
     // (達也さん指摘 2026-07-12「ゴールの鐘に背景が重なっている」)
-    if (goalProp) {
+    if (goalProp && this.bellGoal) {
       const trigger = this.stage.triggers.find((t) => t.type === 'stage_clear');
       if (trigger) {
         const gy = groundYAt(this.stage, trigger.x) + GOAL_PROP_SINK;

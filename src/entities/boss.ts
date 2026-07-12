@@ -4,7 +4,7 @@
 // 形態2「文字」・形態3「狂」は6bで拡張する(formの器だけ先に用意)。
 
 export type BossPhase = 'entering' | 'hover' | 'writing' | 'rest' | 'stunned' | 'dying' | 'gone';
-export type StrokeKind = 'horizontal' | 'vertical' | 'high' | 'wave' | 'special';
+export type StrokeKind = 'horizontal' | 'vertical' | 'high' | 'wave' | 'special' | 'doom';
 
 export interface BossStroke {
   kind: StrokeKind;
@@ -14,6 +14,7 @@ export interface BossStroke {
   h: number;
   t: number; // 経過秒(GUIDEまで予告、GUIDE〜が実体。specialは負から始めて予告を長く)
   vx?: number; // wave(地を走る墨の波)のみ: 実体化後の走行速度
+  flipX?: boolean; // doomのみ: 描画の左右反転(薄れる縁を安全地帯側へ向ける)
 }
 
 export interface BossCtx {
@@ -34,6 +35,10 @@ export const BOSS_STUN_SEC = 2.2; // パリィ怯み
 export const FORM_WRITE_INTERVAL: readonly [number, number, number] = [2.4, 1.8, 1.3];
 export const WAVE_ACTIVE_SEC = 2.6; // 波の実体が走り続ける時間
 export const SPECIAL_EXTRA_GUIDE = 0.5; // 必殺「大払い」の追加予告(合計1.3s)
+export const DOOM_EXTRA_GUIDE = 2.2; // 即死技「獄墨」の追加予告(合計3.0s。安全地帯へ走る猶予。達也さん要望 2026-07-12「猶予時間を3秒に」)
+export const DOOM_GAP_W = 230; // 獄墨の安全地帯の幅
+const DOOM_H = 560; // 獄墨が飲み込む高さ(ジャンプでは逃げられない)
+const DOOM_GAP_DIST = 480; // 安全地帯をプレイヤーから離す距離(走らせる)
 const WAVE_SPEED = 430; // 波の走行速度
 const SPECIAL_LINE_ALT = 130; // 大払いの高さ(ジャンプで越える)
 const WRITE_CAST_SEC = 0.7; // 書いている動作時間(この間に穂の薙ぎ判定が出る)
@@ -114,8 +119,10 @@ export class KyohitsuBoss {
       }
       case 'writing':
         if (this.t >= WRITE_CAST_SEC) {
-          // 形態3は3回に1度、必殺「大払い」(達也さん要望 2026-07-12「必殺技」)
-          if (this.form === 3 && this.writeCount % 3 === 2) {
+          // 形態3: 6回に1度は即死技「獄墨」、3回に1度は必殺「大払い」(達也さん要望 2026-07-12)
+          if (this.form === 3 && this.writeCount % 6 === 5) {
+            this.castDoom(ctx);
+          } else if (this.form === 3 && this.writeCount % 3 === 2) {
             this.castSpecial(ctx);
           } else {
             this.castStroke(ctx);
@@ -140,6 +147,28 @@ export class KyohitsuBoss {
       case 'gone':
         break;
     }
+  }
+
+  /** 即死技「獄墨」: 安全地帯(白い隙間)以外の全域が墨に飲まれる。
+   * 安全地帯はプレイヤーから離れた場所に開く=走り込みを強いる */
+  private castDoom(ctx: BossCtx): void {
+    const mid = (ctx.minX + ctx.maxX) / 2;
+    const gapCenter = Math.min(
+      ctx.maxX - DOOM_GAP_W,
+      Math.max(
+        ctx.minX + DOOM_GAP_W,
+        ctx.playerX + (ctx.playerX < mid ? DOOM_GAP_DIST : -DOOM_GAP_DIST),
+      ),
+    );
+    const y = ctx.groundY - DOOM_H;
+    const gap0 = gapCenter - DOOM_GAP_W / 2;
+    const gap1 = gapCenter + DOOM_GAP_W / 2;
+    // flipX: 画像(D-28)は「右端が薄れて途切れる墨の壁」前提。左の壁はそのまま
+    // (薄い縁が安全地帯=右を向く)、右の壁は反転して薄い縁を安全地帯=左へ向ける
+    this.strokes.push(
+      { kind: 'doom', x: ctx.minX - 100, y, w: gap0 - (ctx.minX - 100), h: DOOM_H, t: -DOOM_EXTRA_GUIDE },
+      { kind: 'doom', x: gap1, y, w: ctx.maxX + 100 - gap1, h: DOOM_H, t: -DOOM_EXTRA_GUIDE, flipX: true },
+    );
   }
 
   /** 必殺「大払い」: 画面幅の横薙ぎ(長い予告→ジャンプで凌ぐ) */

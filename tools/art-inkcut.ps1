@@ -28,7 +28,9 @@ public static class InkCut {
   // 見えるのを防ぎ、紙に溶けるようにする(遠景の山の帯の上下・霧の帯の左右)
   // wrapX: 横タイルのシームレス化。右端wrapX pxを左端にクロスフェードで重ね、
   // そのぶん幅を詰める(継ぎ目の両側が元画像の隣接ピクセルになり境界が消える)
-  public static string Process(string src, string dst, double fx0, double fx1, double fy0 = 0, double fy1 = 1, bool trim = true, bool keepColor = false, double gain = 1.0, int fadeX = 0, int fadeY = 0, int wrapX = 0) {
+  // paperOverride: 紙の明るさの明示指定(0=窓上端からの自動推定)。窓の上端が
+  // 墨で埋まる絵(本堂の天井など)は自動推定が暗すぎて薄墨が消えるため実測値を渡す
+  public static string Process(string src, string dst, double fx0, double fx1, double fy0 = 0, double fy1 = 1, bool trim = true, bool keepColor = false, double gain = 1.0, int fadeX = 0, int fadeY = 0, int wrapX = 0, double paperOverride = 0) {
     using (var bmp = new Bitmap(src)) {
       int x0 = (int)(bmp.Width * fx0), x1 = (int)(bmp.Width * fx1);
       int y0 = (int)(bmp.Height * fy0), y1 = (int)(bmp.Height * fy1);
@@ -42,6 +44,7 @@ public static class InkCut {
           paper += (c.R + c.G + c.B) / 3.0; n++;
         }
       paper = Math.Max(180, paper / n);
+      if (paperOverride > 0) paper = paperOverride;
 
       var alpha = new byte[w * h];
       int minX = w, minY = h, maxX = -1, maxY = -1;
@@ -290,9 +293,13 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 [InkCut]::Process("$raw\stage3-bg-far-04.png", "$stage\bg-far3-0.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 150, 180, 0)
 [InkCut]::Process("$raw\stage3-bg-far-03.png", "$stage\bg-far3-1.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 150, 180, 0)
 [InkCut]::Process("$raw\stage3-bg-far-01.png", "$stage\bg-far3-2.png", 0.04, 0.96, 0.05, 0.95, $false, $false, 1.0, 150, 180, 0)
-# 本堂の内観(D-26、S4ボス戦の遠景)。生成が届いたら自動処理(未着はスキップ)
-if (Test-Path "$raw\stage4-bg-far-01.png") {
-  [InkCut]::Process("$raw\stage4-bg-far-01.png", "$stage\bg-far4.png", 0.0, 1.0, 0.0, 1.0, $false, $false, 1.0, 0, 150, 400)
+# 本堂の内観(D-26、S4ボス戦の遠景)。生成が届いたら自動処理(未着はスキップ)。
+# 屋内は並べ置き表示(タイルではない)のため wrapX ではなく fadeX で縁を紙に溶かす。
+# 薄い版(-02-alt)を採用(達也さん指定 2026-07-12「薄いほうを」。-01=濃い版は予備)。
+# 縦は墨の下端(実測 fy=0.705)で切る。表示側(parallaxView)が下端=地面に合わせる
+if (Test-Path "$raw\stage4-bg-far-02-alt.png") {
+  # paperOverride=241: 窓上端が天井の墨のため自動推定(180)では薄墨が消える(余白の実測値)
+  [InkCut]::Process("$raw\stage4-bg-far-02-alt.png", "$stage\bg-far4.png", 0.0, 1.0, 0.0, 0.71, $false, $false, 1.0, 150, 0, 0, 241)
 }
 # ゴールの寺(D-21)と橋の足場(D-22)。生成が届いたら自動処理(未着はスキップ)
 if (Test-Path "$raw\stage3-goal-01.png") {
@@ -404,6 +411,10 @@ if (Test-Path "$raw\ui-stage-name-02.png") {
 if (Test-Path "$raw\ui-stage-name-03.png") {
   [InkCut]::Process("$raw\ui-stage-name-03.png", "$ui\stage-name-2.png", 0.0, 1.0)
 }
+# S4「本堂」のステージ名の書(D-18追補、2026-07-12)。届いたら自動処理(未着はフォント表示)
+if (Test-Path "$raw\ui-stage-name-04.png") {
+  [InkCut]::Process("$raw\ui-stage-name-04.png", "$ui\stage-name-3.png", 0.0, 1.0)
+}
 if (Test-Path "$raw\ui-ending-word-01.png") {
   [InkCut]::Process("$raw\ui-ending-word-01.png", "$ui\ending-word.png", 0.0, 1.0)
 }
@@ -496,6 +507,11 @@ if (Test-Path "$raw\boss-stroke-02.png") {
 }
 if (Test-Path "$raw\boss-stroke-03.png") {
   [InkCut]::Process("$raw\boss-stroke-03.png", "$enemy\boss-stroke-wave.png", 0.0, 1.0)
+}
+# 即死技「獄墨」の墨の壁(D-28)。右端が薄れて途切れる縦長の壁を想定
+# (描画側で左右反転して薄い縁を安全地帯へ向ける)。未着は墨帯フォールバック
+if (Test-Path "$raw\boss-doom-01.png") {
+  [InkCut]::Process("$raw\boss-doom-01.png", "$enemy\boss-stroke-doom.png", 0.0, 1.0)
 }
 
 # 飛沫の粒シート: 4列×3行の格子を1粒ずつ切り出す

@@ -235,7 +235,7 @@ export class PlayScene implements Scene {
   private bossView: BossView | null = null;
   private readonly bossStrokeG = new Graphics(); // ボスの墨線(画像未配置時の墨帯)
   private readonly bossStrokeLayer = new Container(); // ボスの墨線(Gemini画像 D-27)
-  private readonly bossStrokeTexs: { h?: Texture; v?: Texture; wave?: Texture } = {};
+  private readonly bossStrokeTexs: { h?: Texture; v?: Texture; wave?: Texture; doom?: Texture } = {};
   private readonly bossStrokeSprites = new Map<BossStroke, Sprite>();
   private readonly bossHpG = new Graphics(); // 筆形HPゲージ(HUD)
   private bossHitSwing = -1; // 1振り1ヒットの管理(敵と同じ方式)
@@ -290,7 +290,8 @@ export class PlayScene implements Scene {
     this.checkpointCenterX = PLAYER_START_X + this.player.width / 2;
     this.stains = new InkStainLayer(renderer, this.stageData.width, LOGICAL_HEIGHT);
     this.parallax = new ParallaxView(this.stageData);
-    this.terrain = new TerrainView(this.stageData);
+    // ボスステージは鐘楼を置かない(撃破クリアで鐘は使わない。達也さん指定 2026-07-12)
+    this.terrain = new TerrainView(this.stageData, STAGE_INFO[this.stageIndex]?.goalKind !== 'boss');
     // 墨の雨(SPEC 6.5): weatherを持つステージだけ生成
     this.rain = this.stageData.weather === 'ink_rain' ? new InkRainLayer() : null;
     // 崩れる足場(SPEC 6.6 v1.5.3)
@@ -968,6 +969,7 @@ export class PlayScene implements Scene {
       ['h', 'boss-stroke-h.png'],
       ['v', 'boss-stroke-v.png'],
       ['wave', 'boss-stroke-wave.png'],
+      ['doom', 'boss-stroke-doom.png'], // 即死技「獄墨」(D-28)
     ];
     for (const [key, f] of files) {
       try {
@@ -1007,11 +1009,13 @@ export class PlayScene implements Scene {
       const guide = s.t < STROKE_GUIDE_SEC;
       const alpha = guide ? 0.15 + 0.08 * Math.sin(this.uiTime * 10) : 0.95;
       const tex =
-        s.kind === 'vertical'
-          ? this.bossStrokeTexs.v
-          : s.kind === 'wave'
-            ? this.bossStrokeTexs.wave
-            : this.bossStrokeTexs.h;
+        s.kind === 'doom'
+          ? this.bossStrokeTexs.doom // 獄墨(D-28)。未着は墨帯で飲み込む
+          : s.kind === 'vertical'
+            ? this.bossStrokeTexs.v
+            : s.kind === 'wave'
+              ? this.bossStrokeTexs.wave
+              : this.bossStrokeTexs.h;
       if (tex) {
         seen.add(s);
         let sp = this.bossStrokeSprites.get(s);
@@ -1024,7 +1028,7 @@ export class PlayScene implements Scene {
         sp.position.set(s.x + s.w / 2, s.y + s.h / 2);
         sp.width = s.w + 26;
         sp.height = s.h + 26;
-        if (s.vx !== undefined && s.vx < 0) sp.scale.x = -Math.abs(sp.scale.x);
+        if ((s.vx !== undefined && s.vx < 0) || s.flipX) sp.scale.x = -Math.abs(sp.scale.x);
         sp.alpha = alpha;
       } else if (guide) {
         this.bossStrokeG
@@ -1090,7 +1094,20 @@ export class PlayScene implements Scene {
         this.spawnParryBurst((this.playerCenterX() + b.x) / 2, this.player.y + 30);
         playParrySe(tuning);
       } else {
-        const hits = [...b.activeStrokes(), ...(sweep ? [sweep] : [])];
+        // 即死技「獄墨」は無敵も貫通(安全地帯へ走るのが唯一の回避。落下死と同じkill経路)
+        const doomHit = b
+          .activeStrokes()
+          .some((s) => s.kind === 'doom' && aabbOverlap(pRect, s));
+        if (doomHit) {
+          this.fsm.kill();
+          this.hpHud.onDamaged(0);
+          this.onPlayerDied();
+          return;
+        }
+        const hits = [
+          ...b.activeStrokes().filter((s) => s.kind !== 'doom'),
+          ...(sweep ? [sweep] : []),
+        ];
         for (const hbx of hits) {
           if (!aabbOverlap(pRect, hbx)) continue;
           const result = this.fsm.applyHit(tuning);

@@ -74,6 +74,8 @@ const FAR_FILES: Record<string, readonly string[]> = {
   stage4_hondo: ['bg-far4.png'], // 本堂の内観(D-26)。届くまで空
 };
 const FAR_SEQ_OVERLAP = 140; // 並べ置きの重なり幅(縁のぼかし同士を溶かす)
+// 屋内ステージ(S4本堂): 遠景は画面の高さいっぱいの「部屋」として敷き、空の雲・霧は出さない
+const INDOOR_STAGES: ReadonlySet<string> = new Set(['stage4_hondo']);
 
 // 空の雲(D-7)と霧の帯(D-6d改)。どちらもスクロールが遅い層なので、ワールド座標では
 // なく「レイヤー座標」(可視範囲 = ステージ幅×係数 + 画面幅)に等間隔で置く
@@ -152,11 +154,14 @@ export class ParallaxView {
     ]);
     if (this.destroyed) return;
     const fars = farTextures.filter((t): t is Texture => t !== null);
-    const far = fars.length === 1 ? fars[0] : null;
+    const indoor = INDOOR_STAGES.has(stage.id);
+    const far = fars.length === 1 && !indoor ? fars[0] : null;
 
     // 空の雲(最奥なので山より先に追加)。SKY_COVERがあるステージは
     // 空全体を覆う曇天の帯(横タイル)、それ以外はスポット配置
-    if (skyCoverTex) {
+    if (indoor) {
+      // 屋内は空を描かない
+    } else if (skyCoverTex) {
       const h = LOGICAL_HEIGHT * SKY_COVER_HEIGHT_RATIO;
       this.skyCover = new TilingSprite({ texture: skyCoverTex, width: LOGICAL_WIDTH, height: h });
       const sc = h / skyCoverTex.height;
@@ -182,10 +187,12 @@ export class ParallaxView {
       this.farTile.alpha = FAR_ALPHA;
       this.farTile.position.y = LOGICAL_HEIGHT * FAR_TOP_RATIO;
       this.view.addChild(this.farTile);
-    } else if (fars.length > 1) {
-      // 複数枚を順繰りに並べ置き(縁のぼかし同士を重ねて溶かす)。
-      // 遠景層の可視スパンは狭い(ステージ幅×係数+画面幅)ので数枚で覆える
-      const height = LOGICAL_HEIGHT * FAR_HEIGHT_RATIO;
+    } else if (fars.length >= 1) {
+      // 複数枚の並べ置きミックス、または屋内(部屋の下端=地面に合わせて敷く。
+      // 達也さん指定 2026-07-12「背景の一番下が地面に来るように」)
+      const height = indoor ? stage.baseGroundY : LOGICAL_HEIGHT * FAR_HEIGHT_RATIO;
+      const top = indoor ? 0 : LOGICAL_HEIGHT * FAR_TOP_RATIO;
+      const alpha = indoor ? 1 : FAR_ALPHA;
       const span = stage.width * PARALLAX_FAR + LOGICAL_WIDTH + FAR_SEQ_OVERLAP;
       let cursor = 0;
       for (let i = 0; cursor < span; i++) {
@@ -193,16 +200,17 @@ export class ParallaxView {
         const s = new Sprite(tex);
         const sc = height / tex.height;
         s.scale.set(sc);
-        s.alpha = FAR_ALPHA;
-        s.position.set(cursor, LOGICAL_HEIGHT * FAR_TOP_RATIO);
+        s.alpha = alpha;
+        s.position.set(cursor, top);
         this.farLayer.addChild(s);
         cursor += tex.width * sc - FAR_SEQ_OVERLAP;
       }
       this.view.addChild(this.farLayer);
     }
 
-    // 霧の帯(山の裾と中景の間に漂わせる)
-    this.buildSpotSprites(this.mistLayer, mistTextures, stage.width, PARALLAX_MIST, {
+    // 霧の帯(山の裾と中景の間に漂わせる)。屋内は出さない
+    if (!indoor)
+      this.buildSpotSprites(this.mistLayer, mistTextures, stage.width, PARALLAX_MIST, {
       interval: MIST_INTERVAL,
       alpha: MIST_ALPHA,
       yBase: MIST_Y_BASE,

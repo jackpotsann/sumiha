@@ -5,6 +5,7 @@ import {
   BOSS_MAX_HP,
   BOSS_REST_SEC,
   BOSS_STUN_SEC,
+  DOOM_EXTRA_GUIDE,
   KyohitsuBoss,
   STROKE_ACTIVE_SEC,
   STROKE_GUIDE_SEC,
@@ -136,5 +137,43 @@ describe('狂筆: 強化(6b、達也さん要望 2026-07-12)', () => {
     const sp = b.strokes.find((s) => s.kind === 'special');
     expect(sp).toBeDefined();
     expect(sp?.w ?? 0).toBeGreaterThan(2000);
+  });
+});
+
+describe('狂筆: 即死技「獄墨」(達也さん要望 2026-07-12)', () => {
+  it('形態3で6回に1度、安全地帯を残して全域を飲み込む2枚の墨が出る', () => {
+    const b = new KyohitsuBoss(1500, GROUND);
+    advance(b, BOSS_ENTER_SEC + FIXED_DT * 2);
+    b.hp = 8; // 形態3
+    for (let i = 0; i < 6; i++) {
+      for (let k = 0; k < 60 * 12 && b.phase !== 'writing'; k++) b.update(FIXED_DT, ctx());
+      advance(b, 0.75);
+    }
+    const dooms = b.strokes.filter((s) => s.kind === 'doom');
+    expect(dooms.length).toBe(2);
+    const [a, c] = dooms.sort((p, q) => p.x - q.x);
+    const gap = c.x - (a.x + a.w);
+    expect(gap).toBeGreaterThan(150); // 安全地帯が開いている
+    expect(gap).toBeLessThan(320);
+    // 描画の向き(D-28): 薄れる縁を安全地帯側へ向ける=右の壁だけ反転
+    expect(a.flipX).toBeUndefined();
+    expect(c.flipX).toBe(true);
+  });
+
+  it('予告は合計3.0秒(達也さん要望 2026-07-12)。予告中は判定がない', () => {
+    const b = new KyohitsuBoss(1500, GROUND);
+    advance(b, BOSS_ENTER_SEC + FIXED_DT * 2);
+    b.hp = 8; // 形態3
+    for (let i = 0; i < 6; i++) {
+      for (let k = 0; k < 60 * 12 && b.phase !== 'writing'; k++) b.update(FIXED_DT, ctx());
+      advance(b, 0.75);
+    }
+    const doom = b.strokes.find((s) => s.kind === 'doom');
+    expect(doom).toBeDefined();
+    // 書いた瞬間は t=-DOOM_EXTRA_GUIDE。実体化(t=STROKE_GUIDE_SEC)までが猶予=3.0s
+    expect(STROKE_GUIDE_SEC + DOOM_EXTRA_GUIDE).toBeCloseTo(3.0, 5);
+    expect(b.activeStrokes().some((s) => s.kind === 'doom')).toBe(false); // まだ予告
+    advance(b, 3.0); // 書いた直後から3.0s(advanceのdt誤差ぶんだけ実体化を跨ぐ)
+    expect(b.activeStrokes().some((s) => s.kind === 'doom')).toBe(true); // 実体化済み
   });
 });
